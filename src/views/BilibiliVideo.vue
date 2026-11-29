@@ -135,6 +135,16 @@ function fullscreenButtonArea() {
 
 let handlingVideoEnded = false
 let livePollingActive = false
+// 「自动开播」只能做一次。这段 RAF 循环会一直跑到"进入网页全屏"为止，中间任何一帧
+// 看到 video.paused 都会 play() —— 用户在布置完成前按暂停，就会被立刻重新播放，
+// 表现是"暂停键失灵"（新版番剧播放器找不到全屏按钮时，这个循环还会永远转下去）。
+let autoPlayDone = false
+// 找不到网页全屏按钮时不要无限重试：新版播放器（番剧/国创）的按钮类名和老的不是一套，
+// 老的三个选择器一个都命中不了，循环就会一直 requestAnimationFrame 下去。
+let fullscreenMissCount = 0
+const FULLSCREEN_MISS_LIMIT = 180
+// detectTemporaryPlaying 的轮询次数（有上限，不要永远转）
+let temporaryPollCount = 0
 
 function isLastEpisode() {
   // 查找当前视频所在的剧集/合集列表，判断是否为最后一集
@@ -263,10 +273,16 @@ function detectVideoPlaying() {
     return
   }
   if (video.paused) {
+    // 已经播过一次了 → 这次是用户（或播放器自己）暂停的，绝不能抢回来
+    if (autoPlayDone) {
+      logger.debug('用户暂停，停止自动布置')
+      return setTimeout(listeningVideoFinish, 100)
+    }
     logger.debug('视频自动开播', () => console.trace())
     video.play()
     return requestAnimationFrame(detectVideoPlaying)
   }
+  autoPlayDone = true
   // www 上嵌的直播间播放器也要关掉倍速（live.bilibili.com 那条在函数开头就 return 了，
   // 页面类型早就判过，这里只兜"宿主页是 www、放的是直播"这一种）
   if (document.querySelector('.web-player-icon-roomStatus svg')) {
@@ -286,8 +302,13 @@ function detectVideoPlaying() {
       logger.debug('启动网页全屏', () => console.trace())
       return setTimeout(listeningVideoFinish, 100)
     }
+    if (++fullscreenMissCount > FULLSCREEN_MISS_LIMIT) {
+      logger.debug('找不到网页全屏按钮，停止自动布置')
+      return setTimeout(listeningVideoFinish, 100)
+    }
     return requestAnimationFrame(detectVideoPlaying)
   }
+  fullscreenMissCount = 0
   const selector = [
     '.bpx-player-ctrl-web-enter',
     '.squirtle-pagefullscreen-inactive',
@@ -307,9 +328,14 @@ function detectTemporaryPlaying() {
   const app = document.querySelector('#app:has(.header-login-entry):has(.bpx-state-paused)')
   const loginClose = document.querySelector('.bili-mini-mask:has(.login-agreement-wp) .bili-mini-close-icon')
   if (!app || !loginClose) {
+    // 只在前 60 秒盯着：这段逻辑是给"开局被登录弹窗挡住没播"用的，
+    // 一直轮询下去既费性能，又会在用户主动暂停时把视频重新播起来
+    if (++temporaryPollCount > 120) return
     return setTimeout(detectTemporaryPlaying, 500)
   }
-  detectVideoPlaying()
+  // 已经播过一次了 → 这次是用户自己按的暂停（B 站会给未登录用户弹登录框），
+  // 只关弹窗，不要调 detectVideoPlaying（那里面第一件事就是 paused 就 play()）
+  if (!autoPlayDone) detectVideoPlaying()
   loginClose.click()
 }
 
@@ -349,6 +375,10 @@ function mounted() {
   refreshScriptMenus()
   if (location.hostname === 'www.bilibili.com' || (location.hostname === 'live.bilibili.com' && location.pathname.length > 1)) {
     livePollingActive = true
+    // 换了一集/一个视频，自动开播和全屏重试都从头算
+    autoPlayDone = false
+    fullscreenMissCount = 0
+    temporaryPollCount = 0
     detectVideoPlaying()
     detectTemporaryPlaying()
     watchRecommendationOverlay()
