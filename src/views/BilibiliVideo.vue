@@ -303,19 +303,32 @@ function detectVideoPlaying() {
   if (!fullWebScreen.value) {
     return setTimeout(listeningVideoFinish, 100)
   }
+  if (applyWebFullScreen(loopStartedAt + FULLSCREEN_WAIT_MS)) {
+    return setTimeout(listeningVideoFinish, 100)
+  }
+  return requestAnimationFrame(detectVideoPlaying)
+}
+
+// 已经在网页全屏里了吗（新版/老版播放器的两个标记都认）
+function isWebFullScreen() {
+  return !!document.querySelector('.bpx-player-ctrl-web.bpx-state-entered, .player-full-win')
+}
+
+// 点一下网页全屏按钮。返回 true 表示"已经进入/不需要再试了"，false 表示还在等控件。
+// deadline 是放弃时间点——控件是异步渲染的，按时间等而不是按帧数。
+function applyWebFullScreen(deadline) {
+  if (isWebFullScreen()) {
+    logger.debug('启动网页全屏', () => console.trace())
+    return true
+  }
   const buttonArea = fullscreenButtonArea()
   if (!buttonArea) {
-    if (document.querySelector('.bpx-player-ctrl-web.bpx-state-entered')) {
-      logger.debug('启动网页全屏', () => console.trace())
-      return setTimeout(listeningVideoFinish, 100)
-    }
-    // 给足时间：播放器控件是异步渲染的，慢网/新版播放器上迟一两秒很常见。
-    // 以前按帧数算（180 帧），慢机器上三秒就放弃了，网页全屏就再也不会进去。
-    if (loopStartedAt && Date.now() - loopStartedAt > FULLSCREEN_WAIT_MS) {
+    if (document.querySelector('.bpx-player-ctrl-web.bpx-state-entered')) return true
+    if (deadline && Date.now() > deadline) {
       logger.debug('等待网页全屏按钮超时，停止自动布置')
-      return setTimeout(listeningVideoFinish, 100)
+      return true
     }
-    return requestAnimationFrame(detectVideoPlaying)
+    return false
   }
   const selector = [
     '.bpx-player-ctrl-web-enter',
@@ -327,9 +340,17 @@ function detectVideoPlaying() {
   const classList = buttonArea.classList
   if (classList.contains('closed') || classList.contains('active') || classList.contains('bpx-state-entered')) {
     logger.debug('启动网页全屏', () => console.trace())
-    return setTimeout(listeningVideoFinish, 100)
+    return true
   }
-  return requestAnimationFrame(detectVideoPlaying)
+  return false
+}
+
+// 登录弹框/续播之后把网页全屏补回来：B 站弹登录框时会把网页全屏退掉，
+// 用户看到的就是"接着播了但全屏没了"。这里只补全屏，不碰播放状态。
+function restoreWebFullScreen(deadline) {
+  if (!fullWebScreen.value || isWebFullScreen()) return
+  if (applyWebFullScreen(deadline)) return
+  requestAnimationFrame(() => restoreWebFullScreen(deadline))
 }
 
 // 登录弹框：B 站会在未登录用户播到一半/点播放时弹出来，并且**把视频暂停**。
@@ -375,6 +396,8 @@ function closeLoginModal() {
     video.play().catch(() => undefined)
     logger.debug('登录弹框关闭后继续播放')
   }
+  // 弹框会把网页全屏退掉，续播之后补回来（只补全屏，不重跑整套自动布置）
+  if (shouldResume || !video?.paused) restoreWebFullScreen(Date.now() + 5000)
 }
 
 // 用 MutationObserver 盯弹框，不要 500ms 轮询 `:has()`：轮询既费性能又得设上限，
