@@ -146,8 +146,6 @@ const AUTO_PLAY_LIMIT = 8
 // 网页全屏按钮是异步渲染的，按**时间**等，不要按帧数（帧率因机器/标签页状态而异）
 let loopStartedAt = 0
 const FULLSCREEN_WAIT_MS = 20000
-// detectTemporaryPlaying 的轮询次数（有上限，不要永远转）
-let temporaryPollCount = 0
 
 function isLastEpisode() {
   // 查找当前视频所在的剧集/合集列表，判断是否为最后一集
@@ -334,19 +332,85 @@ function detectVideoPlaying() {
   return requestAnimationFrame(detectVideoPlaying)
 }
 
-function detectTemporaryPlaying() {
-  const app = document.querySelector('#app:has(.header-login-entry):has(.bpx-state-paused)')
-  const loginClose = document.querySelector('.bili-mini-mask:has(.login-agreement-wp) .bili-mini-close-icon')
-  if (!app || !loginClose) {
-    // 只在前 60 秒盯着：这段逻辑是给"开局被登录弹窗挡住没播"用的，
-    // 一直轮询下去既费性能，又会在用户主动暂停时把视频重新播起来
-    if (++temporaryPollCount > 120) return
-    return setTimeout(detectTemporaryPlaying, 500)
+// 登录弹框：B 站会在未登录用户播到一半/点播放时弹出来，并且**把视频暂停**。
+// 这个能力要求"关掉弹框并且接着播"，但又不能把用户自己按的暂停也抢回来 ——
+// 判据是"弹框出现时，视频是不是刚刚还在播"（lastPlayingAt，由 timeupdate 维护）。
+const LOGIN_MODAL_SELECTOR = '.bili-mini-mask:has(.login-agreement-wp)'
+let lastPlayingAt = 0
+let loginModalObserver = null
+let modalResumeTimeout = null
+
+function onVideoTimeUpdate(event) {
+  const video = event.target
+  if (video && !video.paused && !video.ended) lastPlayingAt = Date.now()
+}
+
+function bindPlayingClock(video) {
+  if (!video || video.dataset.nihilityClock) return
+  video.dataset.nihilityClock = '1'
+  video.addEventListener('timeupdate', onVideoTimeUpdate)
+}
+
+function closeLoginModal() {
+  const mask = document.querySelector(LOGIN_MODAL_SELECTOR)
+  if (!mask) return
+  const video = document.querySelector('video')
+  // 刚刚还在播（2 秒内）→ 这次暂停是弹框造成的，关掉之后要接着播；
+  // 从没播起来过（开局就被挡住）也接着播。用户自己暂停的（早就没在播）不动。
+  const shouldResume = !!video && video.paused && !video.ended
+    && (!autoPlayDone || Date.now() - lastPlayingAt < 2000)
+  const closeButton = mask.querySelector('.bili-mini-close-icon')
+  if (closeButton) {
+    closeButton.click()
+    logger.debug('已关闭登录弹框')
+    // 站点偶尔不响应这次点击（改版/事件被别的脚本吃掉），兜底直接摘掉遮罩
+    setTimeout(() => {
+      if (mask.isConnected) mask.remove()
+    }, 350)
+  } else {
+    mask.remove()
   }
-  // 已经播过一次了 → 这次是用户自己按的暂停（B 站会给未登录用户弹登录框），
-  // 只关弹窗，不要调 detectVideoPlaying（那里面第一件事就是 paused 就 play()）
-  if (!autoPlayDone) detectVideoPlaying()
-  loginClose.click()
+  if (shouldResume) {
+    // 直接 play()：detectVideoPlaying 现在遇到"已播过一次的暂停"是不播的
+    video.play().catch(() => undefined)
+    logger.debug('登录弹框关闭后继续播放')
+  }
+}
+
+// 用 MutationObserver 盯弹框，不要 500ms 轮询 `:has()`：轮询既费性能又得设上限，
+// 一旦到期就永久失效（之前就是这么把这个能力弄丢的）。
+function watchLoginModal() {
+  if (loginModalObserver) return
+  bindPlayingClock(document.querySelector('video'))
+  loginModalObserver = new MutationObserver(mutations => {
+    // 只认"新增节点里带 .bili-mini-mask"这一种，不要每次 DOM 变动都去全文档查：
+    // 弹幕/评论那些高频插节点会把这里的开销放大
+    let hit = false
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1) continue
+        if (node.matches?.('.bili-mini-mask') || node.querySelector?.('.bili-mini-mask')) {
+          hit = true
+          break
+        }
+      }
+      if (hit) break
+    }
+    if (!hit) return
+    bindPlayingClock(document.querySelector('video'))
+    // 弹框有时先插壳再填内容，给一拍再处理
+    clearTimeout(modalResumeTimeout)
+    modalResumeTimeout = setTimeout(closeLoginModal, 120)
+  })
+  loginModalObserver.observe(document.body, { childList: true, subtree: true })
+  // 打开时就已存在的弹框也处理一次
+  closeLoginModal()
+}
+
+function stopLoginModalWatch() {
+  loginModalObserver?.disconnect()
+  loginModalObserver = null
+  clearTimeout(modalResumeTimeout)
 }
 
 function createCollapseButton() {
@@ -389,14 +453,13 @@ function mounted() {
     autoPlayDone = false
     autoPlayAttempts = 0
     loopStartedAt = Date.now()
-    temporaryPollCount = 0
     try {
       detectVideoPlaying()
     } catch (error) {
       logger.error('自动布置失败', error)
     }
     try {
-      detectTemporaryPlaying()
+      watchLoginModal()
     } catch (error) {
       logger.error('登录弹窗处理失败', error)
     }
