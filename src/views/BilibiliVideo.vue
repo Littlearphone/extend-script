@@ -139,10 +139,13 @@ let livePollingActive = false
 // 看到 video.paused 都会 play() —— 用户在布置完成前按暂停，就会被立刻重新播放，
 // 表现是"暂停键失灵"（新版番剧播放器找不到全屏按钮时，这个循环还会永远转下去）。
 let autoPlayDone = false
-// 找不到网页全屏按钮时不要无限重试：新版播放器（番剧/国创）的按钮类名和老的不是一套，
-// 老的三个选择器一个都命中不了，循环就会一直 requestAnimationFrame 下去。
-let fullscreenMissCount = 0
-const FULLSCREEN_MISS_LIMIT = 180
+// play() 是异步的：调用后下一帧 paused 常常还是 true。只补有限几次，
+// 不然会每帧都调一遍（实测 10 秒 80+ 次）
+let autoPlayAttempts = 0
+const AUTO_PLAY_LIMIT = 8
+// 网页全屏按钮是异步渲染的，按**时间**等，不要按帧数（帧率因机器/标签页状态而异）
+let loopStartedAt = 0
+const FULLSCREEN_WAIT_MS = 20000
 // detectTemporaryPlaying 的轮询次数（有上限，不要永远转）
 let temporaryPollCount = 0
 
@@ -278,8 +281,14 @@ function detectVideoPlaying() {
       logger.debug('用户暂停，停止自动布置')
       return setTimeout(listeningVideoFinish, 100)
     }
-    logger.debug('视频自动开播', () => console.trace())
-    video.play()
+    // play() 是异步的，下一帧 paused 往往还是 true —— 以前每帧都调一次 play()，
+    // 实测 10 秒里能调 80 多次（日志刷屏、也更容易和用户的暂停打架）。
+    // 现在只补有限几次，靠"真的播起来"来结束这一段。
+    if (autoPlayAttempts < AUTO_PLAY_LIMIT) {
+      autoPlayAttempts++
+      logger.debug('视频自动开播', () => console.trace())
+      video.play()
+    }
     return requestAnimationFrame(detectVideoPlaying)
   }
   autoPlayDone = true
@@ -302,13 +311,14 @@ function detectVideoPlaying() {
       logger.debug('启动网页全屏', () => console.trace())
       return setTimeout(listeningVideoFinish, 100)
     }
-    if (++fullscreenMissCount > FULLSCREEN_MISS_LIMIT) {
-      logger.debug('找不到网页全屏按钮，停止自动布置')
+    // 给足时间：播放器控件是异步渲染的，慢网/新版播放器上迟一两秒很常见。
+    // 以前按帧数算（180 帧），慢机器上三秒就放弃了，网页全屏就再也不会进去。
+    if (loopStartedAt && Date.now() - loopStartedAt > FULLSCREEN_WAIT_MS) {
+      logger.debug('等待网页全屏按钮超时，停止自动布置')
       return setTimeout(listeningVideoFinish, 100)
     }
     return requestAnimationFrame(detectVideoPlaying)
   }
-  fullscreenMissCount = 0
   const selector = [
     '.bpx-player-ctrl-web-enter',
     '.squirtle-pagefullscreen-inactive',
@@ -375,13 +385,26 @@ function mounted() {
   refreshScriptMenus()
   if (location.hostname === 'www.bilibili.com' || (location.hostname === 'live.bilibili.com' && location.pathname.length > 1)) {
     livePollingActive = true
-    // 换了一集/一个视频，自动开播和全屏重试都从头算
+    // 换了一集/一个视频，自动开播和全屏等待都从头算
     autoPlayDone = false
-    fullscreenMissCount = 0
+    autoPlayAttempts = 0
+    loopStartedAt = Date.now()
     temporaryPollCount = 0
-    detectVideoPlaying()
-    detectTemporaryPlaying()
-    watchRecommendationOverlay()
+    try {
+      detectVideoPlaying()
+    } catch (error) {
+      logger.error('自动布置失败', error)
+    }
+    try {
+      detectTemporaryPlaying()
+    } catch (error) {
+      logger.error('登录弹窗处理失败', error)
+    }
+    try {
+      watchRecommendationOverlay()
+    } catch (error) {
+      logger.error('推荐弹窗监听失败', error)
+    }
   } else if (location.hostname === 't.bilibili.com') {
     return setTimeout(createCollapseButton, 100)
   }

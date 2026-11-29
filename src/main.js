@@ -5,9 +5,14 @@ import { logger } from './utils/logger.js'
 import { installCopyGuard } from './utils/copy-guard.js'
 
 // 必须在 document-start 就装：页面的复制限制是解析阶段注册的监听器，
-// 等 DOMContentLoaded 再装就晚了一步（详见 utils/copy-guard.js）
+// 等 DOMContentLoaded 再装就晚了一步（详见 utils/copy-guard.js）。
+// 这里一定不能让它把整个脚本带崩：它挂了只是"复制限制还在"，别的功能得照常。
 if (/(^|\.)csdn\.net$/.test(location.hostname)) {
-  installCopyGuard()
+  try {
+    installCopyGuard()
+  } catch (error) {
+    logger.error('解除复制限制失败（不影响其它功能）', error)
+  }
 }
 
 
@@ -19,22 +24,28 @@ function loadModule(module) {
   function loadApp() {
     logger.debug(`页面结构加载完成，开始加载模块：${MAPPINGS[module].__name}`)
     document.removeEventListener('DOMContentLoaded', loadApp)
-    if (top !== window) {
-      document.body.setAttribute('nested-window', '')
+    try {
+      if (top !== window) {
+        document.body.setAttribute('nested-window', '')
+      }
+      document.body.setAttribute(location.hostname.replaceAll(/[.]/g, '-'), '')
+      const dataId = 'nihility-entry'
+      const nihilityEntry = document.createElement('div')
+      nihilityEntry.setAttribute('data-id', dataId)
+      // 内联关键样式，确保不依赖外部 CSS 加载时序
+      Object.assign(nihilityEntry.style, {
+        position: 'fixed',
+        inset: '0',
+        zIndex: '2147483647',
+        pointerEvents: 'none',
+      })
+      document.body.appendChild(nihilityEntry)
+      createApp(MAPPINGS[module]).mount(`[data-id="${dataId}"]`)
+    } catch (error) {
+      // 挂载失败要能看见：吞掉错误会变成"所有功能突然都没了"却没有任何线索
+      logger.error(`${MAPPINGS[module].__name} 挂载失败`, error)
+      throw error
     }
-    document.body.setAttribute(location.hostname.replaceAll(/[.]/g, '-'), '')
-    const dataId = 'nihility-entry'
-    const nihilityEntry = document.createElement('div')
-    nihilityEntry.setAttribute('data-id', dataId)
-    // 内联关键样式，确保不依赖外部 CSS 加载时序
-    Object.assign(nihilityEntry.style, {
-      position: 'fixed',
-      inset: '0',
-      zIndex: '2147483647',
-      pointerEvents: 'none',
-    })
-    document.body.appendChild(nihilityEntry)
-    createApp(MAPPINGS[module]).mount(`[data-id="${dataId}"]`)
   }
 
   if (!document.body) {
@@ -44,4 +55,9 @@ function loadModule(module) {
   loadApp()
 }
 
-loadModule(Object.keys(MAPPINGS).find(key => new RegExp(key).test(location.href)))
+const matched = Object.keys(MAPPINGS).find(key => new RegExp(key).test(location.href))
+try {
+  loadModule(matched)
+} catch (error) {
+  logger.error('脚本初始化失败', error)
+}
