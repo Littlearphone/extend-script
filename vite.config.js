@@ -61,12 +61,14 @@ const description = (version) => `// ==UserScript==
 // @grant        GM.addStyle
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
-// 面板菜单（点油猴图标弹出的那个面板）：按页面注册不同条目，见 src/utils/script-menu.js
 // @grant        GM_registerMenuCommand
 // @grant        GM.registerMenuCommand
 // @run-at       document-start
 // ==/UserScript==
 `
+
+// 声明段里只能放 `// @键 值`：夹注释会被油猴当成未知/畸形属性（它只按行解析这段），
+// 所以这类说明一律写在模板外面。面板菜单的实现见 src/utils/script-menu.js。
 const inlineCss = rawCss => `(function () {
   function insertCommonStyle() {
     try {

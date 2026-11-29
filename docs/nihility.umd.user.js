@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         裁之刃-无
 // @namespace    com.littelearphone.nihility
-// @version      2026.10.2480499.294
+// @version      2026.10.2480843.636
 // @description  群体攻击技能
 // @author       littelearphone
 // @downloadURL  https://littlearphone.github.io/extend-script/nihility.umd.user.js
@@ -41,7 +41,6 @@
 // @grant        GM.addStyle
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
-// 面板菜单（点油猴图标弹出的那个面板）：按页面注册不同条目，见 src/utils/script-menu.js
 // @grant        GM_registerMenuCommand
 // @grant        GM.registerMenuCommand
 // @run-at       document-start
