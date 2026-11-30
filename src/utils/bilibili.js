@@ -156,7 +156,8 @@ function collectUgcItems(state) {
       aid: entry.aid,
       cid: entry.cid,
       page,
-      duration: toSeconds(entry.duration, { milliseconds: true }),
+      // 普通视频/合集：pages[].duration 是**秒**，不能按毫秒除（除了就是"几秒钟"）
+      duration: toSeconds(entry.duration),
     }
   })
   return { title, items }
