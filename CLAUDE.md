@@ -63,6 +63,21 @@ node publish.js
 - **登录弹框：关掉 + 接着播**（`watchLoginModal`）。B 站会给未登录用户弹 `.bili-mini-mask:has(.login-agreement-wp)`，**并且把视频暂停**。处理方式：`MutationObserver` 盯 body，只在新增节点里真的带 `.bili-mini-mask` 时动手（不要每次 DOM 变动都全文档查，弹幕/评论插节点很频繁），关掉它；然后**只在这几种情况续播**：弹框出现时视频是暂停的，且（从没播起来过 `!autoPlayDone` 或 2 秒内还在播 `lastPlayingAt`）。`lastPlayingAt` 由 `timeupdate` 维护——所以"用户自己暂停 3 秒后才弹的提示框"只关框、不抢播放。关完后 350ms 兜底 `mask.remove()`（站点偶尔不响应点击）。
   - **绝对不能在这里调 `detectVideoPlaying()`**：它一进去就是"paused 就 play()、不在网页全屏就去点全屏"，等于每次弹框都把整套自动布置重跑一遍（这也是"切窗口回来又全屏一次"的来源之一）。要续播就直接 `video.play()`。
   - 也别用 500ms 轮询 + 次数上限：到期就永久失效（踩过，能力就是这么丢的）。MutationObserver 常驻更便宜也不会过期。
+### B 站播放选路与卡顿诊断（`utils/bilibili-playback.js`）
+
+**为什么不能"给播放器灌缓冲"**：播放器是 MSE，`video.src` 是 `blob:https://www.bilibili.com/...`。`<video>` 只有"给 URL"和"自己往 `SourceBuffer` 里 append"两条路，**没有把字节塞进正在播放的播放器内部的接口**。要"强行灌数据"就得接管 `MediaSource`/`SourceBuffer`、自己按序 append 分片，等于重写播放器（ABR、拖动、弹幕同步、清晰度切换全要自己管），所以不做。另外**预热 HTTP 缓存也没用**：实测这些 m4s 响应的 `Cache-Control` 是空的，浏览器根本不缓存。
+
+**能做的：换线路。** 实测 B 站播放器**不测速**——整段播放只用一个 `base_url`，一次都不碰 `backup_url`；而同一视频不同镜像实测差 2~7 倍（20.3 vs 1.5 MB/s）。所以：
+
+- 所有媒体请求都走 **XHR**（`XMLHttpRequest.prototype.open` 钩子），在 `open` 时把 host 换成实测更快的镜像。**只换 hostname、保留这次请求自己的 query**：签名与 host 无关（实测 A 的 path+query 配 B 的 host 返回 206），而用候选里那条旧 URL 会撞 `deadline` 过期。
+- 候选来源两处：playurl 的 `base_url`/`backup_url[]`（含番剧的 `video_info.dash`、DRM 的 `durl`），以及内联的 `__playinfo__`（轮询 20 秒，因为它在 HTML 里、document-start 时还没有）。
+- 速率：**探测**用 512KB Range，且**只算首字节之后**的吞吐（短探测里 TCP 建连/RTT 会把所有 host 都压成"慢"，算进去就永远测不出差别）；每个页面最多探 8 个 host（`PROBE_HOST_LIMIT`）。播放器自己的 `loadend` 也记一份速率，但**不能只靠它**——播放器缓冲够了就会限速，字节/时间会显得很低。
+- 换线门槛 `MIN_SWITCH_GAIN = 1.5`，且目标 host 必须有实测速率；失败（≥400）的 host 进 `badHosts` 本页不再用。每个文件只打一条"换到哪"的日志，否则一段视频刷几十行。
+
+**已知边界**：新版番剧页（Next.js 那套）的取流和分片请求在我们能看到的上下文里**抓不到**（页面里既没有 `/playurl` 的 XHR，`__playinfo__` 里也只有 `durl`、没有 `dash`），所以番剧页目前**不换线**（不报错、纯 no-op），只有诊断可用。UGC（`/video/BV...`）验证过：一次播放换线 7~26 次，媒体请求 0 个 4xx/5xx，播放正常。
+
+**诊断**（`installPlaybackStats`，挂在 `video` 上）：`waiting`/`playing` 记卡顿次数与累计时长、卡顿时的缓冲前沿与当前线路；`getVideoPlaybackQuality().droppedVideoFrames` 记丢帧。区分"网络等数据"（waiting 多、丢帧少）和"解码跟不上"（丢帧涨）。结果在 `window.__nihilityPlaybackStats`，调试快照在 `window.__nihilityPlaybackDebug()`（含各 host 速率、候选路径、换线次数）。
+
 - **全屏时只有菜单能用**：本脚本自己会开网页全屏，那时浮动按钮是藏起来的。所以 `BilibiliVideo.vue` 的全屏 CSS **只藏按钮和面板，绝不能把整个 `[data-id=nihility-entry]` 一起 `display:none`**——否则菜单点了弹窗也不显示。
 - **取流**：先请求 `/x/player/wbi/playurl`（普通视频，`qn=120&fnval=4048`）或 `/pgc/player/web/v2/playurl`（番剧），拿不到再退回 `window.__playinfo__`。请求一律用 `unsafeWindow.fetch`，靠页面世界的 cookie 与 Referer。
 - **落盘**：优先 File System Access（`unsafeWindow.showDirectoryPicker`，边下边写、不整份占内存），不支持时降级为 blob + `<a download>`。**目录句柄存进 IndexedDB**（`nihility-script` / `directories` / `download-dir`）：下次打开页面 `recallDirectory()` 捞回来，只弹一次「允许编辑文件」，用户选过"每次访问都允许"的话连这次都没有。顺序是 **本页缓存 → IndexedDB 里记住的 → 实在没有再弹选择器**。`pickDirectory()` 选完立刻存。否则每次下东西都要重走一遍"选目录 + 确认 + 授权"。**工具栏有个「目录：xxx」按钮**（`peekDirectoryInfo()` 只读地读 IndexedDB，不申请权限、不弹框），点它就重选并覆盖记住的那个——不然目录记死了用户既不知道下到哪、也没法改。下载中禁用。**磁盘根目录（`E:\`）的 `handle.name` 只有一个 `\`**（Chromium 的取法），而浏览器出于隐私**不暴露完整路径**，盘符拿不回来，所以这种名字统一显示成「磁盘根目录」（`applyDirectoryName`），别再挂个反斜杠在界面上。**权限状态只有三态**（`granted` / `denied` / `prompt`），`peekDirectoryInfo()` 用 `queryPermission` 只读地查一次，按钮的 `title` 把此刻状态写出来（已授权 / 会再确认 / 被拒绝）——但**不要承诺"长期有效"**：`granted` 能维持多久是浏览器自己的策略（弹框里的"每次访问都允许"只是它记多久的选项），API 里根本没有这个信息。**不要按"下了几个视频"决定走不走目录**：一次下载永远是两条轨两个文件，走浏览器默认下载反而多弹一次"允许下载多个文件"，确认次数只多不少（这条踩过）。走浏览器下载时 `readAllToBlob` 会**每 16MB 封一个 Blob 再丢引用**（Chromium 把 Blob 落到磁盘），否则一条 4K 轨几百 MB 会整份压在 JS 堆里。

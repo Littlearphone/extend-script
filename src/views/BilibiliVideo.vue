@@ -19,6 +19,7 @@ import SettingsDialog from '../components/SettingsDialog.vue'
 import VideoDownloadDialog from '../components/VideoDownloadDialog.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { openDownloadDialog, videoDownloadState } from '../utils/bilibili-download-state.js'
+import { installPlaybackStats } from '../utils/bilibili-playback.js'
 import { setMenuCommand } from '../utils/script-menu.js'
 
 const CONFIG_KEY = 'bilibili-hack-config'
@@ -258,6 +259,12 @@ function detectVideoPlaying() {
   const video = document.querySelector('video')
   if (!video) {
     return requestAnimationFrame(detectVideoPlaying)
+  }
+  // 卡顿诊断：只挂监听，不干预播放（判断"网络等数据"还是"解码丢帧"）
+  try {
+    installPlaybackStats(video)
+  } catch (error) {
+    logger.debug('播放诊断安装失败', error)
   }
   if (video.closest('#hot_module_player')) {
     return

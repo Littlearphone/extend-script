@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import { MAPPINGS } from './mappings'
 import { logger } from './utils/logger.js'
 import { installCopyGuard } from './utils/copy-guard.js'
+import { installPlaybackTuning } from './utils/bilibili-playback.js'
 
 // 必须在 document-start 就装：页面的复制限制是解析阶段注册的监听器，
 // 等 DOMContentLoaded 再装就晚了一步（详见 utils/copy-guard.js）。
@@ -12,6 +13,15 @@ if (/(^|\.)csdn\.net$/.test(location.hostname)) {
     installCopyGuard()
   } catch (error) {
     logger.error('解除复制限制失败（不影响其它功能）', error)
+  }
+}
+
+// B 站播放选路：要在播放器发请求之前就把 XHR 钩好，所以同样得在 document-start 装
+if (/(^|\.)bilibili\.com$/.test(location.hostname)) {
+  try {
+    installPlaybackTuning()
+  } catch (error) {
+    logger.error('播放选路安装失败（不影响其它功能）', error)
   }
 }
 
