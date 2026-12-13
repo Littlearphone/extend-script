@@ -256,15 +256,19 @@ async function collectBangumiItems(state) {
 
   if (!list.length) throw new Error('拿不到这个番剧的剧集列表（ep_id 和 season_id 都没取到）')
   seasonTitle = cleanSeasonTitle(seasonTitle) || cleanSeasonTitle(document.title)
+  // 序号宽度跟着总集数走（325 集 → 3 位），这样按文件名排序就是播放顺序
+  const orderWidth = String(list.length).length
   const items = list.map((entry, index) => {
-    // 番剧的集名常常只有"慕兰之战26"这种，不带剧名 —— 一堆文件放在一起就分不清是哪部。
-    // 所以剧名放前面；集名里已经含剧名（或集名就是剧名本身）时不重复加。
+    // 番剧的集名常常只有"慕兰之战26"这种：既不带剧名、也看不出是第几集。
+    // 几百集的番（凡人 325 集）光看集名根本定位不了，所以名字里补两样：
+    //   「季名 + 补零序号 + 集名」→ 凡人修仙传 298 慕兰之战26
+    const order = String(index + 1).padStart(orderWidth, '0')
     const episodeName = String(entry.title || '').trim()
-    const fullName = seasonTitle && episodeName && !episodeName.includes(seasonTitle)
-      ? `${seasonTitle} ${episodeName}`
-      : episodeName
-    // 标题本身就带着"第 N 话"，别再加一层编号（序号在表格的 # 列里）；前缀也用它本身。
-    const picked = pickName([fullName], `${seasonTitle}_${String(index + 1).padStart(2, '0')}`)
+    // 集名里已经含剧名（或集名就是剧名本身）时不重复加
+    const withSeason = seasonTitle && episodeName && !episodeName.includes(seasonTitle)
+      ? `${seasonTitle} ${order} ${episodeName}`
+      : [seasonTitle || '', order, episodeName].filter(Boolean).join(' ')
+    const picked = pickName([withSeason], `${seasonTitle}_${order}`)
     return {
       key: `b_${entry.epId}`,
       kind: 'bangumi',
