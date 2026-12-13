@@ -36,6 +36,13 @@ const badHosts = new Set()
 let probing = 0
 const probedHosts = new Set()
 let rewriteCount = 0
+// 选路总开关（GM: bilibili-playback-route）。出问题时能一键退回"播放器自己选的那条"
+let routingEnabled = false
+// 同一个文件（pathname）选定的 host：不要在一份文件的多次 Range 请求之间来回跳，
+// 跳来跳去每次都要重新建连，还可能撞上不同节点缓存不一致
+const chosenHostByPath = new Map()
+// 只在"当前 host 实测确实慢"时才换：快线上的小差异不值得折腾
+const SLOW_HOST_RATE = 3 * 1024 * 1024
 const missedPaths = []
 const loggedSwitches = new Map()
 let lastMediaHost = ''
@@ -129,19 +136,29 @@ function bestHostFor(pathname, currentHost) {
   usable.sort((a, b) => b.rate - a.rate)
   const best = usable[0]
   const current = rateOf(currentHost)
-  // 当前 host 还没测出速度，或者快得不够多，就别折腾（换 host 会让正在缓冲的分片重来）
-  if (current && best.rate < current * MIN_SWITCH_GAIN) return ''
+  // 当前 host 没测出速度、或本身就不慢，就别折腾（换 host 会让正在缓冲的分片重来）
+  if (!current || current >= SLOW_HOST_RATE) return ''
+  if (best.rate < current * MIN_SWITCH_GAIN) return ''
   return best.host
 }
 
 function rewriteMediaUrl(fullUrl) {
+  if (!routingEnabled) return fullUrl
+  // 段文件名里的 track id：视频轨 1000xx，音频轨 302xx
+  if (/-1-3\d{4,5}\.m4s/.test(fullUrl)) return fullUrl
   let url
   try { url = new URL(fullUrl, location.href) } catch (error) { return fullUrl }
   lastMediaHost = url.host
   lastMediaPath = url.pathname
   if (!pathUrls.has(url.pathname) && missedPaths.length < 12 && !missedPaths.includes(url.pathname)) missedPaths.push(url.pathname)
+  const sticky = chosenHostByPath.get(url.pathname)
+  if (sticky && sticky !== url.host) {
+    url.host = sticky
+    return url.href
+  }
   const target = bestHostFor(url.pathname, url.host)
   if (!target) return fullUrl
+  chosenHostByPath.set(url.pathname, target)
   // 只换 hostname，**保留播放器这次请求自己的 query**（签名与 host 无关，实测 A 的
   // path+query 配 B 的 host 返回 206；用候选里那条旧 URL 反而会撞 deadline 过期）
   url.host = target
@@ -155,10 +172,26 @@ function rewriteMediaUrl(fullUrl) {
   return url.href
 }
 
+export function setPlaybackRouting(enabled) {
+  routingEnabled = enabled === true
+  chosenHostByPath.clear()
+  logger.debug(`播放选路：${routingEnabled ? '开' : '关'}`)
+}
+
+export function isPlaybackRoutingEnabled() {
+  return routingEnabled
+}
+
 export function installPlaybackTuning() {
   const win = pageWindowRef()
   if (win.__nihilityPlaybackTuned) return
   win.__nihilityPlaybackTuned = true
+
+  try {
+    const raw = GM_getValue('bilibili-playback-route', false)
+    // 真油猴返回布尔，本地 polyfill 存的是字符串，两种都认
+    routingEnabled = raw === true || raw === 'true'
+  } catch (error) { /* 本地开发没有 GM_* 就用默认值（关） */ }
 
   const prototype = win.XMLHttpRequest.prototype
   const rawOpen = prototype.open
@@ -226,6 +259,7 @@ export function installPlaybackTuning() {
     paths: [...pathUrls.entries()].map(([pathname, hosts]) => [pathname.split('/').pop(), [...hosts.keys()]]),
     bad: [...badHosts],
     rewrites: rewriteCount,
+    routing: routingEnabled,
     missed: missedPaths.map(item => item.split('/').pop()),
     lastPath: lastMediaPath.split('/').pop(),
   })
@@ -295,7 +329,16 @@ export function installPlaybackStats(video) {
     stats.stalls++
     stats.lastStallAt = Date.now()
     stats.lastHost = lastMediaHost
-    logger.debug(`播放卡顿：第 ${stats.stalls} 次等待数据（缓冲 ${bufferedAhead(video)}s，线路 ${lastMediaHost || '未知'}）`)
+    const ahead = bufferedAhead(video)
+    const stalledWithBuffer = Number(ahead) > 8
+    logger.debug(`播放卡顿：第 ${stats.stalls} 次等待数据（缓冲 ${ahead}s，线路 ${lastMediaHost || '未知'}）`)
+    // 缓冲还很长却卡住 → 不是"没下到"，更可能是解码跟不上或另一条轨（音频）没跟上
+    if (stalledWithBuffer) {
+      stats.stallsWithBuffer = (stats.stallsWithBuffer || 0) + 1
+      const quality = video.getVideoPlaybackQuality?.() || {}
+      logger.warn(`缓冲还有 ${ahead}s 却卡了（第 ${stats.stallsWithBuffer} 次）：丢帧 ${quality.droppedVideoFrames ?? '?'}/${quality.totalVideoFrames ?? '?'}` +
+        '，这类多半是解码或音频轨，不是下载速度')
+    }
   })
   video.addEventListener('playing', () => {
     if (!waitingSince) return

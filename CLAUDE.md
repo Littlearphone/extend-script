@@ -67,7 +67,9 @@ node publish.js
 
 **为什么不能"给播放器灌缓冲"**：播放器是 MSE，`video.src` 是 `blob:https://www.bilibili.com/...`。`<video>` 只有"给 URL"和"自己往 `SourceBuffer` 里 append"两条路，**没有把字节塞进正在播放的播放器内部的接口**。要"强行灌数据"就得接管 `MediaSource`/`SourceBuffer`、自己按序 append 分片，等于重写播放器（ABR、拖动、弹幕同步、清晰度切换全要自己管），所以不做。另外**预热 HTTP 缓存也没用**：实测这些 m4s 响应的 `Cache-Control` 是空的，浏览器根本不缓存。
 
-**能做的：换线路。** 实测 B 站播放器**不测速**——整段播放只用一个 `base_url`，一次都不碰 `backup_url`；而同一视频不同镜像实测差 2~7 倍（20.3 vs 1.5 MB/s）。所以：
+**选路默认关闭（`bilibili-playback-route`，设置面板里有开关）。** 原因：B 站自己会用 **302 做动态选路**（实测音频 60 个分片请求里 28 个是 302，重定向到 `txl6.nexitech.cn` / `sd15.huatongcloud.cn` 这类节点），我们硬改 host 等于覆盖掉它自己的判断，未必更优。打开后也只做最保守的换线：**只换视频轨**（音频分片很小，换它没收益还会让 MSE 两条轨节奏不一致）、**同一文件粘性**（一份文件的多次 Range 请求不在 host 之间跳）、**只在当前 host 实测 < 3 MB/s 且目标快 1.5 倍以上才换**。快线上它基本不会触发（实测 25 秒播放 rewrites=0）。
+
+**为什么值得做：** 实测 B 站播放器**不测速**——整段播放只用一个 `base_url`，一次都不碰 `backup_url`；而同一视频不同镜像实测差 2~7 倍（20.3 vs 1.5 MB/s）。所以：
 
 - 所有媒体请求都走 **XHR**（`XMLHttpRequest.prototype.open` 钩子），在 `open` 时把 host 换成实测更快的镜像。**只换 hostname、保留这次请求自己的 query**：签名与 host 无关（实测 A 的 path+query 配 B 的 host 返回 206），而用候选里那条旧 URL 会撞 `deadline` 过期。
 - 候选来源两处：playurl 的 `base_url`/`backup_url[]`（含番剧的 `video_info.dash`、DRM 的 `durl`），以及内联的 `__playinfo__`（轮询 20 秒，因为它在 HTML 里、document-start 时还没有）。

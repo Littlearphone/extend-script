@@ -5,6 +5,9 @@
   <div class="nihility-config-item" v-if="injectConfig">
     <Switch label="网页全屏" v-model="fullWebScreen"/>
   </div>
+  <div class="nihility-config-item">
+    <Switch label="播放选路（换更快的镜像）" v-model="playbackRouting"/>
+  </div>
   <div class="nihility-config-item" v-if="injectConfig && speedAdjustable">
     <Slider label="倍数播放" v-model="playbackRate" step="0.05" min="0.5" max="5">
       <template #tips="{value}">
@@ -26,6 +29,9 @@ import Switch from './Switch.vue'
 const emit = defineEmits(['open-download'])
 const injectConfig = defineModel('injectConfig', { default: false })
 const fullWebScreen = defineModel('fullWebScreen', { default: false })
+// 播放选路：默认关。B 站自己会用 302 做动态选路，硬换镜像不一定更好，
+// 卡顿时先让用户能一键关掉排雷（见 utils/bilibili-playback.js 的说明）。
+const playbackRouting = defineModel('playbackRouting', { default: false })
 // Slider 回写的是字符串（toFixed 后的），别标 Number，否则 Vue 会告警
 const playbackRate = defineModel('playbackRate', { default: 1.25 })
 

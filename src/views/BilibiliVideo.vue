@@ -6,6 +6,7 @@
       v-model:inject-config="injectConfig"
       v-model:full-web-screen="fullWebScreen"
       v-model:playback-rate="playbackRate"
+      v-model:playback-routing="playbackRouting"
       :speed-adjustable="speedAdjustable"
       :show-download="downloadEntryVisible"
       :download-text="downloadEntryText"
@@ -19,7 +20,7 @@ import SettingsDialog from '../components/SettingsDialog.vue'
 import VideoDownloadDialog from '../components/VideoDownloadDialog.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { openDownloadDialog, videoDownloadState } from '../utils/bilibili-download-state.js'
-import { installPlaybackStats } from '../utils/bilibili-playback.js'
+import { installPlaybackStats, isPlaybackRoutingEnabled, setPlaybackRouting } from '../utils/bilibili-playback.js'
 import { setMenuCommand } from '../utils/script-menu.js'
 
 const CONFIG_KEY = 'bilibili-hack-config'
@@ -27,6 +28,12 @@ const CONFIG_KEY = 'bilibili-hack-config'
 const config = reactive(JSON.parse(GM_getValue(CONFIG_KEY, '{}')))
 const injectConfig = ref(config.injectConfig || false)
 const fullWebScreen = ref(config.fullWebScreen || false)
+// 播放选路（默认关，见 utils/bilibili-playback.js）
+const playbackRouting = ref(isPlaybackRoutingEnabled())
+watch(playbackRouting, value => {
+  setPlaybackRouting(value)
+  try { GM_setValue('bilibili-playback-route', value === true) } catch (error) { /* 本地开发没有 GM_* */ }
+})
 const playbackRate = ref(config.playbackRate || 1.25)
 // 直播没有倍速这回事，也就不该在设置里提供：直接按页面类型判。
 // （原来只想靠"看到直播间状态图标就关掉"，但直播页在 detectVideoPlaying 里提前 return，
