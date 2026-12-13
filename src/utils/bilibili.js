@@ -261,14 +261,14 @@ async function collectBangumiItems(state) {
   const items = list.map((entry, index) => {
     // 番剧的集名常常只有"慕兰之战26"这种：既不带剧名、也看不出是第几集。
     // 几百集的番（凡人 325 集）光看集名根本定位不了，所以名字里补两样：
-    //   「季名 + 补零序号 + 集名」→ 凡人修仙传 298 慕兰之战26
+    //   「季名第NNN集 + 集名」→ 凡人修仙传第298集 慕兰之战26
+    // 必须写成 `第…集` 这种连着的形态：归档规则按
+    // `^.*凡人修仙传第([^集]+)集.*$` 抓集数，用空格分隔的 `季名 298 集名` 抓不到。
     const order = String(index + 1).padStart(orderWidth, '0')
     const episodeName = String(entry.title || '').trim()
-    // 集名里已经含剧名（或集名就是剧名本身）时不重复加
-    const withSeason = seasonTitle && episodeName && !episodeName.includes(seasonTitle)
-      ? `${seasonTitle} ${order} ${episodeName}`
-      : [seasonTitle || '', order, episodeName].filter(Boolean).join(' ')
-    const picked = pickName([withSeason], `${seasonTitle}_${order}`)
+    const numbered = `${seasonTitle}第${order}集`
+    const fullName = [numbered, episodeName].filter(Boolean).join(' ')
+    const picked = pickName([fullName], `${seasonTitle}_${order}`)
     return {
       key: `b_${entry.epId}`,
       kind: 'bangumi',
