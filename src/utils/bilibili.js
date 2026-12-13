@@ -113,6 +113,18 @@ function pickName(candidates, fallback) {
   return { name: fallback, auto: true }
 }
 
+// 番剧的季名：接口给的 result.title / mediaInfo.title 是干净的；
+// 实在没有才退回 document.title，但那个带着"番剧 / bilibili / 哔哩哔哩"这些后缀，
+// 直接当文件名会很难看，先切掉。
+function cleanSeasonTitle(raw) {
+  const text = String(raw || '').trim()
+  if (!text) return ''
+  return text
+    .replace(/\s*[-_|]\s*(番剧|bilibili|哔哩哔哩|高清正版).*$/i, '')
+    .replace(/[-_|]\s*番剧.*$/i, '')
+    .trim()
+}
+
 function collectUgcItems(state) {
   const videoData = state?.videoData
   if (!videoData?.bvid) {
@@ -243,10 +255,16 @@ async function collectBangumiItems(state) {
   }
 
   if (!list.length) throw new Error('拿不到这个番剧的剧集列表（ep_id 和 season_id 都没取到）')
-  seasonTitle = seasonTitle || document.title
+  seasonTitle = cleanSeasonTitle(seasonTitle) || cleanSeasonTitle(document.title)
   const items = list.map((entry, index) => {
+    // 番剧的集名常常只有"慕兰之战26"这种，不带剧名 —— 一堆文件放在一起就分不清是哪部。
+    // 所以剧名放前面；集名里已经含剧名（或集名就是剧名本身）时不重复加。
+    const episodeName = String(entry.title || '').trim()
+    const fullName = seasonTitle && episodeName && !episodeName.includes(seasonTitle)
+      ? `${seasonTitle} ${episodeName}`
+      : episodeName
     // 标题本身就带着"第 N 话"，别再加一层编号（序号在表格的 # 列里）；前缀也用它本身。
-    const picked = pickName([entry.title], `${seasonTitle}_${String(index + 1).padStart(2, '0')}`)
+    const picked = pickName([fullName], `${seasonTitle}_${String(index + 1).padStart(2, '0')}`)
     return {
       key: `b_${entry.epId}`,
       kind: 'bangumi',

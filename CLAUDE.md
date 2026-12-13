@@ -93,7 +93,7 @@ node publish.js
 - **清晰度**：列表上方的下拉（`bilibili-download-quality` 持久化，默认「最高」）。请求一律 `qn=120` —— 拿的是"这个账号能给的最全一档"，响应里的 `dash.video[]` 是**整个阶梯**，所以选档位是**本地挑，零额外请求**。挑法＝"不高于所选、该集自己能给的最高档"（这条规则端口自扩展 `爱哔哔`，见 `pickVideoStream`）。因此**这是偏好不是保证**：某集没有 4K 会自动降级，状态列写「完成 · 1080P（此集没有 1080P60）」；列表里**看不出**哪集会退档——那要逐条解析（扩展同样如此，它也是点下载那一刻才解析那一集）。
 - **命名**：规则只有一条 —— **页面上显示的是哪个字段就取哪个字段**，文件名前缀 = 那个字段（仅把文件名非法字符换成 `_`）：
   - 单 P → `videoData.title`（**不是** `pages[].part`：那个常是投稿工具生成的编号，如 `studio_video_1791036734034`）；
-  - 多 P → `pages[].part`；合集 → `episode.title`（依次 `long_title`、`arc.title`）；番剧 → `long_title` 那串。
+  - 多 P → `pages[].part`；合集 → `episode.title`（依次 `long_title`、`arc.title`）；番剧 → **`季名 + 集名`**（集名常只有"慕兰之战26"这种，不带剧名，一堆文件放一起就分不清是哪部；集名里已经含季名时不重复加，`cleanSeasonTitle()` 负责把 `document.title` 兜底里的"番剧 / bilibili / 哔哩哔哩"后缀切掉）。
   - 只有"页面上那个字段本身就是机器编号"时才兜底（`isPlaceholderName`，见 `bilibili.js`），兜底结果**必带 `item.nameAuto` 标记**，弹窗里以 ⚠ 显示（tooltip 说明原因）——**猜错了要让人看得见，不许静默给个错名字**。
   - 已知的脆弱点（整个下载功能都吃这套没文档的页面字段）：`__INITIAL_STATE__` / `pages[].part` / `ugc_season` / `__playinfo__` / 两个 playurl。B 站改结构时**不能悄悄给错结果**：字段整个没了会走 `collectVideoItems` 的可读报错（"拿不到这个页面的视频信息…"），只是改名/变形状则靠兜底 + ⚠ 暴露，用户随时能在前缀列改。
   - 弹窗里给用户看的合并入口是 **<https://littlearphone.github.io/ffmpeg-merge/>**（`MERGE_PAGE`，新开标签页）。**站内 UI 不提 oho**——那是我们自己的内部工具名，用户看到的是这个网页；下面那些 oho 的说法只属于代码注释/文档里的实现理由。
