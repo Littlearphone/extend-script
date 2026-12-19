@@ -1,4 +1,9 @@
-// B 站：切到别的窗口/标签页时，正在播放的视频自动进画中画（PiP）。
+// B 站：切换到别的窗口/标签页导致页面被切走或遮挡时，正在播放的视频自动进画中画（PiP）。
+//
+// 触发条件只有"页面真的 hidden"（visibilitychange → hidden，或浏览器自动画中画通过
+// MediaSession 的 enterpictureinpicture 请求）。
+// **不监听 window.blur**：其它程序弹个窗、点一下别的窗口导致的短暂失焦不算切换窗口，
+// 不能因此弹出画中画（用户实报的误触发）。
 //
 // 走 **B 站播放器自己的画中画按钮**（`.bpx-player-ctrl-pip`，控制条上 title="画中画" 那个），
 // 不直接调用原生 requestPictureInPicture —— 让 B 站完整的进入流程生效，弹出来的就是
@@ -152,21 +157,10 @@ export function installAutoPictureInPicture() {
     })
   } catch (error) { /* 忽略 */ }
 
-  // 原生自动画中画属性：让浏览器在"页面被切走/被遮挡"时主动找我们。
-  // 关键是同时注册了 mediaSession 的 enterpictureinpicture 处理器 —— 浏览器触发时会
-  // 带上 Picture-in-Picture request token，这时不需要用户手势也能 requestPictureInPicture。
-  function armVideos() {
-    for (const video of doc.querySelectorAll('video')) {
-      try {
-        if (!video.autoPictureInPicture) video.autoPictureInPicture = true
-      } catch (error) { /* 忽略 */ }
-    }
-  }
-  armVideos()
-  const armTimer = win.setInterval(armVideos, 1000)
-  win.addEventListener('pagehide', () => win.clearInterval(armTimer), { once: true })
-
-  // 浏览器（Chrome 134+ / 对应 Edge）自动触发画中画时调这个处理器。浏览器给的请求令牌让
+  // 不再给 <video> 设 autoPictureInPicture 属性、也不在普通 window.blur 上触发：
+  // 别的程序弹个窗口/被点一下只是让浏览器"失焦"，标签页仍然是可见的，那不是切换窗口。
+  // 只有页面真的 hidden（切标签、最小化、被别的窗口完全遮挡）才进画中画。
+  // 浏览器（Chrome 134+ / 对应 Edge）自动画中画时调这个处理器。浏览器给的请求令牌让
   // 不需要"刚点过页面"也能进 PiP —— 这就是之前"必须先点一次暂停再点播放"的根源。
   async function handleMediaSessionPip(details) {
     const reason = details?.reason === 'contentoccluded' ? '页面被切走（浏览器自动画中画）' : '浏览器请求进入画中画'
@@ -268,13 +262,13 @@ export function installAutoPictureInPicture() {
     } catch (error) { /* 忽略 */ }
   }
 
-  function onAway(reason) {
+  // 只在页面真的隐藏后（visibilitychange → hidden）才尝试；没有任何基于 blur 的触发。
+  function onHidden(reason) {
     if (isPipActive()) return
     win.clearTimeout(awayTimer)
-    // 稍等一下：如果只是点到页面里的 iframe，hasFocus 还是 true，会在这里被拦掉
     awayTimer = win.setTimeout(() => {
       awayTimer = 0
-      if (doc.visibilityState === 'visible' && doc.hasFocus()) return
+      if (doc.visibilityState !== 'hidden') return
       enterPip(reason)
     }, AWAY_SETTLE_MS)
   }
@@ -286,11 +280,10 @@ export function installAutoPictureInPicture() {
     exitOwnPip()
   }
 
-  win.addEventListener('blur', () => onAway('切换到其它窗口'))
   win.addEventListener('focus', onReturn)
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState === 'hidden') {
-      onAway('切到后台标签页')
+      onHidden('页面切到后台/被遮挡')
     } else {
       onReturn()
     }
