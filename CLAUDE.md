@@ -63,6 +63,16 @@ node publish.js
 - **登录弹框：关掉 + 接着播**（`watchLoginModal`）。B 站会给未登录用户弹 `.bili-mini-mask:has(.login-agreement-wp)`，**并且把视频暂停**。处理方式：`MutationObserver` 盯 body，只在新增节点里真的带 `.bili-mini-mask` 时动手（不要每次 DOM 变动都全文档查，弹幕/评论插节点很频繁），关掉它；然后**只在这几种情况续播**：弹框出现时视频是暂停的，且（从没播起来过 `!autoPlayDone` 或 2 秒内还在播 `lastPlayingAt`）。`lastPlayingAt` 由 `timeupdate` 维护——所以"用户自己暂停 3 秒后才弹的提示框"只关框、不抢播放。关完后 350ms 兜底 `mask.remove()`（站点偶尔不响应点击）。
   - **绝对不能在这里调 `detectVideoPlaying()`**：它一进去就是"paused 就 play()、不在网页全屏就去点全屏"，等于每次弹框都把整套自动布置重跑一遍（这也是"切窗口回来又全屏一次"的来源之一）。要续播就直接 `video.play()`。
   - 也别用 500ms 轮询 + 次数上限：到期就永久失效（踩过，能力就是这么丢的）。MutationObserver 常驻更便宜也不会过期。
+### B 站自动画中画（`src/utils/bilibili-pip.js`）
+
+切到别的窗口/标签页时，正在播放的视频自动进 PiP；多个窗口都在播时以**最后一次切换**为准。只在顶层窗口安装（iframe 不装）。两套机制一起用：
+
+- **原生 `autoPictureInPicture`**：每秒给页面上所有 `<video>` 打开 `video.autoPictureInPicture = true`（`autopictureinpicture` 属性）。切标签页/最小化时由浏览器自己进 PiP，最可靠，不需要脚本的调用时机。
+- **`window.blur` 主动调用 `requestPictureInPicture()`**：等 120ms 再检查 `visibilityState==='hidden' || !document.hasFocus()`（避免点页面内 iframe 之类的假 blur），然后挑"正在播"的视频（`!paused && !ended && readyState>=2`、不是 `#hot_module_player`、没有 `disablePictureInPicture`、可见面积最大）。`focus` / 回到可见时，若本窗口是 PiP 的主人就 `exitPictureInPicture()`。
+- **浏览器限制（必须知道）**：Chromium 的 `requestPictureInPicture()` 要求调用当下有**瞬时用户激活**。离上次点击超过几秒再 Alt-Tab 切窗口，这个调用可能被拒（`NotAllowedError`）——脚本只能尝试并 warn 一次，无法绕过；切标签页/最小化走原生那条不受影响。
+- **多窗口仲裁**：每个窗口是独立脚本实例，靠 `BroadcastChannel('nihility-bilibili-pip')` + `localStorage['nihility-bilibili-pip-owner']` 广播 `{type:'pip-claim', owner}`。`enterpictureinpicture`（捕获阶段，原生进的也算）时登记 owner 并广播；收到别的 owner 的 claim 就退出自己的 PiP。所以 A 播着被切走→A 进 PiP；再切走 B（也在播）→B 进 PiP，A 自动退出；回到 B 时 B 自己退出 PiP。
+- 视频暂停时不进 PiP。
+
 ### B 站首页信息流
 
 `src/views/BilibiliVideo.vue` 的全局样式块（`html:has([www-bilibili-com])`）里藏广告/推荐位。首页带 `data-target-url` 的推广卡选择器是 **`:not(.feed-card) > .bili-feed-card:has([data-target-url])`**（`:not(.feed-card)` 是把正常卡片排掉）。不要用 `.bili-feed-card:has(...)` 直接匹配，会把正常卡一起藏掉。

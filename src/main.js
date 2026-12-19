@@ -4,6 +4,7 @@ import { MAPPINGS } from './mappings'
 import { logger } from './utils/logger.js'
 import { installCopyGuard } from './utils/copy-guard.js'
 import { installPlaybackTuning } from './utils/bilibili-playback.js'
+import { installAutoPictureInPicture } from './utils/bilibili-pip.js'
 
 // 必须在 document-start 就装：页面的复制限制是解析阶段注册的监听器，
 // 等 DOMContentLoaded 再装就晚了一步（详见 utils/copy-guard.js）。
@@ -22,6 +23,12 @@ if (/(^|\.)bilibili\.com$/.test(location.hostname)) {
     installPlaybackTuning()
   } catch (error) {
     logger.error('播放选路安装失败（不影响其它功能）', error)
+  }
+  // 切到别的窗口/标签时自动画中画：同样尽早装好监听与原生 autoPictureInPicture 属性
+  try {
+    installAutoPictureInPicture()
+  } catch (error) {
+    logger.error('自动画中画安装失败（不影响其它功能）', error)
   }
 }
 
