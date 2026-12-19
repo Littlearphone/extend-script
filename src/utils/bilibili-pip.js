@@ -74,6 +74,7 @@ export function installAutoPictureInPicture() {
   let awayTimer = 0
   let warned = false
   let lastMethod = ''
+  let mediaSessionArmed = false
 
   let channel = null
   try {
@@ -150,6 +151,62 @@ export function installAutoPictureInPicture() {
       try { dpip.window?.addEventListener('pagehide', () => { if (ownsPip) ownsPip = false }, { once: true }) } catch (error) { /* 忽略 */ }
     })
   } catch (error) { /* 忽略 */ }
+
+  // 原生自动画中画属性：让浏览器在"页面被切走/被遮挡"时主动找我们。
+  // 关键是同时注册了 mediaSession 的 enterpictureinpicture 处理器 —— 浏览器触发时会
+  // 带上 Picture-in-Picture request token，这时不需要用户手势也能 requestPictureInPicture。
+  function armVideos() {
+    for (const video of doc.querySelectorAll('video')) {
+      try {
+        if (!video.autoPictureInPicture) video.autoPictureInPicture = true
+      } catch (error) { /* 忽略 */ }
+    }
+  }
+  armVideos()
+  const armTimer = win.setInterval(armVideos, 1000)
+  win.addEventListener('pagehide', () => win.clearInterval(armTimer), { once: true })
+
+  // 浏览器（Chrome 134+ / 对应 Edge）自动触发画中画时调这个处理器。浏览器给的请求令牌让
+  // 不需要"刚点过页面"也能进 PiP —— 这就是之前"必须先点一次暂停再点播放"的根源。
+  async function handleMediaSessionPip(details) {
+    const reason = details?.reason === 'contentoccluded' ? '页面被切走（浏览器自动画中画）' : '浏览器请求进入画中画'
+    if (isPipActive()) return
+    const video = pickPlayingVideo(doc)
+    if (!video) return
+    const button = findBilibiliPipButton(doc, video)
+    if (button && typeof button.click === 'function') {
+      button.click()
+      lastMethod = 'bilibili-button'
+      if (await waitForPip(ENTER_WAIT_MS)) {
+        if (!ownsPip) claim()
+        watchDocumentPipWindow()
+        logger.debug(`自动画中画：${reason} → 通过 B 站画中画按钮进入`)
+      } else {
+        logger.debug(`自动画中画：${reason} → 点了 B 站按钮但没有进入`)
+      }
+      return
+    }
+    try {
+      await video.requestPictureInPicture()
+      lastMethod = 'native-fallback'
+      if (!ownsPip) claim()
+      logger.debug(`自动画中画：${reason} → 没有 B 站按钮，退回原生 PiP`)
+    } catch (error) {
+      logger.debug('自动画中画：浏览器自动进入失败', error)
+    }
+  }
+
+  try {
+    const session = win.navigator?.mediaSession
+    if (session && typeof session.setActionHandler === 'function') {
+      session.setActionHandler('enterpictureinpicture', details => { handleMediaSessionPip(details) })
+      mediaSessionArmed = true
+      logger.debug('自动画中画：已注册 mediaSession enterpictureinpicture（浏览器可免手势触发）')
+    }
+  } catch (error) {
+    mediaSessionArmed = false
+    logger.debug('自动画中画：浏览器不支持 mediaSession enterpictureinpicture', error)
+  }
 
   async function waitForPip(timeoutMs) {
     const deadline = Date.now() + timeoutMs
@@ -240,7 +297,7 @@ export function installAutoPictureInPicture() {
   })
 
   // 调试快照（测试/排查用，只读）
-  win.__nihilityAutoPipDebug = () => ({ ownsPip, entering, lastMethod, active: isPipActive() })
+  win.__nihilityAutoPipDebug = () => ({ ownsPip, entering, lastMethod, active: isPipActive(), mediaSessionArmed })
 
   logger.debug('自动画中画已安装（走 B 站播放器自己的画中画按钮）')
 }
