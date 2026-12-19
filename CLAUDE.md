@@ -63,6 +63,10 @@ node publish.js
 - **登录弹框：关掉 + 接着播**（`watchLoginModal`）。B 站会给未登录用户弹 `.bili-mini-mask:has(.login-agreement-wp)`，**并且把视频暂停**。处理方式：`MutationObserver` 盯 body，只在新增节点里真的带 `.bili-mini-mask` 时动手（不要每次 DOM 变动都全文档查，弹幕/评论插节点很频繁），关掉它；然后**只在这几种情况续播**：弹框出现时视频是暂停的，且（从没播起来过 `!autoPlayDone` 或 2 秒内还在播 `lastPlayingAt`）。`lastPlayingAt` 由 `timeupdate` 维护——所以"用户自己暂停 3 秒后才弹的提示框"只关框、不抢播放。关完后 350ms 兜底 `mask.remove()`（站点偶尔不响应点击）。
   - **绝对不能在这里调 `detectVideoPlaying()`**：它一进去就是"paused 就 play()、不在网页全屏就去点全屏"，等于每次弹框都把整套自动布置重跑一遍（这也是"切窗口回来又全屏一次"的来源之一）。要续播就直接 `video.play()`。
   - 也别用 500ms 轮询 + 次数上限：到期就永久失效（踩过，能力就是这么丢的）。MutationObserver 常驻更便宜也不会过期。
+### B 站首页信息流
+
+`src/views/BilibiliVideo.vue` 的全局样式块（`html:has([www-bilibili-com])`）里藏广告/推荐位。首页带 `data-target-url` 的推广卡选择器是 **`:not(.feed-card) > .bili-feed-card:has([data-target-url])`**（`:not(.feed-card)` 是把正常卡片排掉）。不要用 `.bili-feed-card:has(...)` 直接匹配，会把正常卡一起藏掉。
+
 ### B 站播放选路与卡顿诊断（`utils/bilibili-playback.js`）
 
 **为什么不能"给播放器灌缓冲"**：播放器是 MSE，`video.src` 是 `blob:https://www.bilibili.com/...`。`<video>` 只有"给 URL"和"自己往 `SourceBuffer` 里 append"两条路，**没有把字节塞进正在播放的播放器内部的接口**。要"强行灌数据"就得接管 `MediaSource`/`SourceBuffer`、自己按序 append 分片，等于重写播放器（ABR、拖动、弹幕同步、清晰度切换全要自己管），所以不做。另外**预热 HTTP 缓存也没用**：实测这些 m4s 响应的 `Cache-Control` 是空的，浏览器根本不缓存。

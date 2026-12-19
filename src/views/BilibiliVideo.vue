@@ -581,7 +581,9 @@ onMounted(() => {
 html:has([www-bilibili-com]) {
   .floor-single-card,
   .desktop-download-tip,
-  .recommended-swipe ~ .bili-video-card:not(.enable-no-interest) {
+  .recommended-swipe ~ .bili-video-card:not(.enable-no-interest),
+  // 首页信息流里带 data-target-url 的推荐卡（:not(.feed-card) 把正常卡片排掉）
+  :not(.feed-card) > .bili-feed-card:has([data-target-url]) {
     display: none;
   }
 
