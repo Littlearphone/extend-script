@@ -1,11 +1,8 @@
-// B 站：切到别的窗口时，正在播放的视频自动进画中画（PiP）。
+// B 站：切到别的窗口/标签页时，正在播放的视频自动进画中画（PiP）。
 //
-// 两套机制一起用：
-//   1) 给 <video> 打开原生 autoPictureInPicture 属性 —— 切标签页/最小化时由浏览器
-//      自己进 PiP，最可靠，不依赖脚本的调用时机；
-//   2) 监听 window.blur（切到别的桌面窗口）时主动调 requestPictureInPicture()。
-//      注意：Chromium 要求调用当下有"瞬时用户激活"，隔了很久再切窗口可能被拒
-//      （NotAllowedError）——这是浏览器限制，脚本这边只能尝试并只告警一次。
+// 走 **B 站播放器自己的画中画按钮**（`.bpx-player-ctrl-pip`，控制条上 title="画中画" 那个），
+// 不直接调用原生 requestPictureInPicture —— 让 B 站完整的进入流程生效，弹出来的就是
+// B 站自己的画中画窗口。只有页面上完全找不到这个按钮时，才退回原生 API。
 //
 // 多个窗口都在播时"以最后一次切换为准"：每个窗口各自是独立的脚本实例，
 // 进 PiP 的窗口通过 BroadcastChannel + localStorage 广播"现在是我"，
@@ -16,6 +13,7 @@ const CHANNEL_NAME = 'nihility-bilibili-pip'
 const STORAGE_KEY = 'nihility-bilibili-pip-owner'
 const INSTALL_FLAG = '__nihilityAutoPiPInstalled'
 const AWAY_SETTLE_MS = 120
+const ENTER_WAIT_MS = 1500
 
 function getPageWindow() {
   return typeof unsafeWindow === 'undefined' ? window : unsafeWindow
@@ -45,6 +43,18 @@ function pickPlayingVideo(doc) {
   return best
 }
 
+// B 站播放器控制条上的画中画按钮。优先在 main video 所属的播放器容器里找，
+// 避免同页其它播放器（推荐位/广告）的按钮抢到。
+function findBilibiliPipButton(doc, video) {
+  let scope = null
+  try {
+    scope = video?.closest('.bpx-player-container, [class*="bpx-player-container"], #bilibili-player, [class*="player-container"]')
+  } catch (error) { /* 忽略 */ }
+  const local = scope?.querySelector?.('.bpx-player-ctrl-pip')
+  if (local) return local
+  return doc.querySelector('.bpx-player-ctrl-pip')
+}
+
 export function installAutoPictureInPicture() {
   const win = getPageWindow()
   // 只在顶层窗口装：iframe 里多半是广告/嵌入页，不该抢着进画中画
@@ -63,23 +73,27 @@ export function installAutoPictureInPicture() {
   let entering = false
   let awayTimer = 0
   let warned = false
+  let lastMethod = ''
 
   let channel = null
   try {
     if (typeof win.BroadcastChannel === 'function') channel = new win.BroadcastChannel(CHANNEL_NAME)
   } catch (error) { /* 没 BroadcastChannel 就退回 storage 事件 */ }
 
-  // 打开原生自动画中画：切标签/最小化时浏览器自己进 PiP（比脚本调用更稳）
-  function armVideos() {
-    for (const video of doc.querySelectorAll('video')) {
-      try {
-        if (!video.autoPictureInPicture) video.autoPictureInPicture = true
-      } catch (error) { /* 个别 video 不许就算了 */ }
+  function documentPipWindow() {
+    try {
+      return win.documentPictureInPicture?.window || null
+    } catch (error) {
+      return null
     }
   }
-  armVideos()
-  const armTimer = win.setInterval(armVideos, 1000)
-  win.addEventListener('pagehide', () => win.clearInterval(armTimer), { once: true })
+
+  function isPipActive() {
+    if (doc.pictureInPictureElement) return true
+    if (documentPipWindow()) return true
+    // B 站自己的画中画状态（原生/Document PiP 时它也会加这个类；自绘小窗也存在这里）
+    return !!doc.querySelector('.bpx-player-ctrl-pip.bpx-state-entered')
+  }
 
   function claim() {
     ownsPip = true
@@ -87,15 +101,30 @@ export function installAutoPictureInPicture() {
     try { win.localStorage.setItem(STORAGE_KEY, windowTag) } catch (error) { /* 忽略 */ }
   }
 
+  async function exitOwnPip() {
+    ownsPip = false
+    try {
+      if (doc.pictureInPictureElement) {
+        await doc.exitPictureInPicture()
+        return
+      }
+      const pipWindow = documentPipWindow()
+      if (pipWindow) {
+        pipWindow.close()
+        return
+      }
+      // B 站自绘的画中画小窗：再点一次它的按钮收起
+      const button = doc.querySelector('.bpx-player-ctrl-pip.bpx-state-entered')
+      if (button) button.click()
+    } catch (error) { /* 忽略 */ }
+  }
+
   // 别的窗口刚进了 PiP：如果本窗口正占着 PiP，让位（以最后一次切换为准）
   function yieldTo(owner) {
     if (!owner || owner === windowTag) return
-    if (!ownsPip && !doc.pictureInPictureElement) return
-    ownsPip = false
-    if (doc.pictureInPictureElement) {
-      logger.debug('自动画中画：让位给最后切换的窗口')
-      doc.exitPictureInPicture().catch(() => undefined)
-    }
+    if (!ownsPip) return
+    logger.debug('自动画中画：让位给最后切换的窗口')
+    exitOwnPip()
   }
 
   if (channel) {
@@ -107,46 +136,88 @@ export function installAutoPictureInPicture() {
     if (event.key === STORAGE_KEY && event.newValue) yieldTo(event.newValue)
   })
 
-  // 本窗口进/出 PiP（不管是脚本主动调的还是浏览器原生触发的）
-  doc.addEventListener('enterpictureinpicture', () => {
-    claim()
-  }, true)
+  // 本窗口进/出原生视频 PiP
+  doc.addEventListener('enterpictureinpicture', () => { claim() }, true)
   doc.addEventListener('leavepictureinpicture', () => {
-    if (ownsPip) ownsPip = false
+    if (ownsPip && !isPipActive()) ownsPip = false
   }, true)
+
+  // Document PiP（B 站若用这套弹窗）的进入/关闭
+  try {
+    const dpip = win.documentPictureInPicture
+    dpip?.addEventListener?.('enter', () => {
+      claim()
+      try { dpip.window?.addEventListener('pagehide', () => { if (ownsPip) ownsPip = false }, { once: true }) } catch (error) { /* 忽略 */ }
+    })
+  } catch (error) { /* 忽略 */ }
+
+  async function waitForPip(timeoutMs) {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (isPipActive()) return true
+      await new Promise(resolve => win.setTimeout(resolve, 80))
+    }
+    return isPipActive()
+  }
 
   async function enterPip(reason) {
     if (entering) return
-    if (doc.pictureInPictureElement) return
+    if (isPipActive()) return
     const video = pickPlayingVideo(doc)
-    if (!video || typeof video.requestPictureInPicture !== 'function') return
+    if (!video) return
     entering = true
     try {
+      const button = findBilibiliPipButton(doc, video)
+      if (button && typeof button.click === 'function') {
+        // 走 B 站自己的画中画按钮：它内部该初始化什么、弹什么窗口，由它自己决定
+        button.click()
+        lastMethod = 'bilibili-button'
+        if (await waitForPip(ENTER_WAIT_MS)) {
+          if (!ownsPip) claim()
+          watchDocumentPipWindow()
+          logger.debug(`自动画中画：通过 B 站画中画按钮进入（${reason}）`)
+        } else {
+          logger.debug(`自动画中画：点了 B 站画中画按钮，但没有观察到 PiP 状态变化（${reason}）`)
+        }
+        return
+      }
+
+      // 页面上没有 B 站的画中画按钮（老播放器/未知页面）才退回原生 API
+      if (typeof video.requestPictureInPicture !== 'function') return
       await video.requestPictureInPicture()
-      logger.debug(`自动画中画：${reason}`)
+      lastMethod = 'native-fallback'
+      logger.debug(`自动画中画：没有 B 站按钮，退回原生 PiP（${reason}）`)
     } catch (error) {
       // 浏览器要求调用当下有用户激活；不满足就安静放弃（同一次会话只提示一次）
       if (error?.name === 'NotAllowedError') {
         if (!warned) {
           warned = true
-          logger.warn('自动画中画没能进入（NotAllowedError）：浏览器要求调用时有用户手势，这是浏览器限制；切标签页/最小化由原生 autoPictureInPicture 负责')
+          logger.warn('自动画中画没能进入（NotAllowedError）：浏览器要求调用时有用户手势，这是浏览器限制')
         }
       } else {
-        logger.debug('自动画中画：这次没进（多半是浏览器已经自己进了）', error)
+        logger.debug('自动画中画：这次没进', error)
       }
     } finally {
       entering = false
     }
   }
 
+  function watchDocumentPipWindow() {
+    const pipWindow = documentPipWindow()
+    if (!pipWindow || pipWindow.__nihilityPipWatched) return
+    pipWindow.__nihilityPipWatched = true
+    try {
+      pipWindow.addEventListener('pagehide', () => { if (ownsPip) ownsPip = false }, { once: true })
+    } catch (error) { /* 忽略 */ }
+  }
+
   function onAway(reason) {
-    if (ownsPip || doc.pictureInPictureElement) return
+    if (isPipActive()) return
     win.clearTimeout(awayTimer)
     // 稍等一下：如果只是点到页面里的 iframe，hasFocus 还是 true，会在这里被拦掉
     awayTimer = win.setTimeout(() => {
       awayTimer = 0
       if (doc.visibilityState === 'visible' && doc.hasFocus()) return
-      armVideos()
       enterPip(reason)
     }, AWAY_SETTLE_MS)
   }
@@ -155,18 +226,21 @@ export function installAutoPictureInPicture() {
     win.clearTimeout(awayTimer)
     awayTimer = 0
     if (!ownsPip) return
-    ownsPip = false
-    if (doc.pictureInPictureElement) {
-      doc.exitPictureInPicture().catch(() => undefined)
-    }
+    exitOwnPip()
   }
 
   win.addEventListener('blur', () => onAway('切换到其它窗口'))
   win.addEventListener('focus', onReturn)
   doc.addEventListener('visibilitychange', () => {
-    if (doc.visibilityState === 'hidden') onAway('切到后台标签页')
-    else onReturn()
+    if (doc.visibilityState === 'hidden') {
+      onAway('切到后台标签页')
+    } else {
+      onReturn()
+    }
   })
 
-  logger.debug('自动画中画已安装')
+  // 调试快照（测试/排查用，只读）
+  win.__nihilityAutoPipDebug = () => ({ ownsPip, entering, lastMethod, active: isPipActive() })
+
+  logger.debug('自动画中画已安装（走 B 站播放器自己的画中画按钮）')
 }

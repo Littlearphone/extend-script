@@ -65,14 +65,14 @@ node publish.js
   - 也别用 500ms 轮询 + 次数上限：到期就永久失效（踩过，能力就是这么丢的）。MutationObserver 常驻更便宜也不会过期。
 ### B 站自动画中画（`src/utils/bilibili-pip.js`）
 
-切到别的窗口/标签页时，正在播放的视频自动进 PiP；多个窗口都在播时以**最后一次切换**为准。只在顶层窗口安装（iframe 不装）。两套机制一起用：
+切到别的窗口/标签页时，正在播放的视频自动进画中画；多个窗口都在播时以**最后一次切换**为准。只在顶层窗口安装（iframe 不装）。
 
-- **原生 `autoPictureInPicture`**：每秒给页面上所有 `<video>` 打开 `video.autoPictureInPicture = true`（`autopictureinpicture` 属性）。切标签页/最小化时由浏览器自己进 PiP，最可靠，不需要脚本的调用时机。
-- **`window.blur` 主动调用 `requestPictureInPicture()`**：等 120ms 再检查 `visibilityState==='hidden' || !document.hasFocus()`（避免点页面内 iframe 之类的假 blur），然后挑"正在播"的视频（`!paused && !ended && readyState>=2`、不是 `#hot_module_player`、没有 `disablePictureInPicture`、可见面积最大）。`focus` / 回到可见时，若本窗口是 PiP 的主人就 `exitPictureInPicture()`。
-- **浏览器限制（必须知道）**：Chromium 的 `requestPictureInPicture()` 要求调用当下有**瞬时用户激活**。离上次点击超过几秒再 Alt-Tab 切窗口，这个调用可能被拒（`NotAllowedError`）——脚本只能尝试并 warn 一次，无法绕过；切标签页/最小化走原生那条不受影响。
-- **多窗口仲裁**：每个窗口是独立脚本实例，靠 `BroadcastChannel('nihility-bilibili-pip')` + `localStorage['nihility-bilibili-pip-owner']` 广播 `{type:'pip-claim', owner}`。`enterpictureinpicture`（捕获阶段，原生进的也算）时登记 owner 并广播；收到别的 owner 的 claim 就退出自己的 PiP。所以 A 播着被切走→A 进 PiP；再切走 B（也在播）→B 进 PiP，A 自动退出；回到 B 时 B 自己退出 PiP。
-- 视频暂停时不进 PiP。
-
+- **走 B 站自己的画中画按钮**：`findBilibiliPipButton()` 在 main video 所属的播放器容器里找控制条上的 `.bpx-player-ctrl-pip`（title="画中画"），`enterPip()` 里 `button.click()`，然后最多等 1.5s 轮询 `isPipActive()`（`document.pictureInPictureElement` / `documentPictureInPicture.window` / `.bpx-player-ctrl-pip.bpx-state-entered`）。这样进入的是 B 站播放器自己的完整流程，不是脚本绕过它直接调原生 API。**只有页面完全没有这个按钮时才退回 `video.requestPictureInPicture()`**。
+- **不要在脚本里直接 `requestPictureInPicture()` 作为首选**：用户明确区分 B 站画中画弹窗与原生调用弹出来的窗口（B 站按钮在 UGC/番剧页都验证过会走自己的进入流程）；之前那版直接调原生 API + 设置 `autoPictureInPicture` 属性的做法被用户否掉了。原生属性也不要再设。
+- **`window.blur` / `visibilitychange(hidden)`**：等 120ms 再检查 `visibilityState==='hidden' || !document.hasFocus()`（避免点页面内 iframe 之类的假 blur），然后调 `enterPip`。挑"正在播"的视频（`!paused && !ended && readyState>=2`、不是 `#hot_module_player`、没有 `disablePictureInPicture`、可见面积最大）。`focus` / 回到可见时，若本窗口是 PiP 的主人就 `exitOwnPip()`（原生视频 PiP 用 `document.exitPictureInPicture()`，Document PiP 用 `documentPictureInPicture.window.close()`，纯 B 站自绘状态则再点一次按钮）。视频暂停时不进 PiP。
+- **浏览器限制（必须知道）**：`requestPictureInPicture()` 本身需要调用当下有瞬时用户激活；B 站按钮的处理器最后也要调它。所以离上次点击超过几秒再 Alt-Tab 切窗口，仍可能 `NotAllowedError`（脚本只 debug 日志，不反复刷）；这一点无法绕过。
+- **多窗口仲裁**：每个窗口是独立脚本实例，靠 `BroadcastChannel('nihility-bilibili-pip')` + `localStorage['nihility-bilibili-pip-owner']` 广播 `{type:'pip-claim', owner}`。`enterpictureinpicture` / `documentPictureInPicture` 的 `enter` 事件、以及按钮点击后检测到 PiP 时都会登记 owner 并广播；收到别的 owner 的 claim 时，若本窗口是 owner 就退出自己的 PiP（`yieldTo`）。所以 A 播着被切走→A 进 PiP；再切走 B（也在播）→B 进 PiP，A 自动退出；回到 B 时 B 自己退出 PiP。
+- 调试快照：`window.__nihilityAutoPipDebug()` → `{ ownsPip, entering, lastMethod, active }`，`lastMethod` 为 `bilibili-button` 或 `native-fallback`。
 ### B 站首页信息流
 
 `src/views/BilibiliVideo.vue` 的全局样式块（`html:has([www-bilibili-com])`）里藏广告/推荐位。首页带 `data-target-url` 的推广卡选择器是 **`:not(.feed-card) > .bili-feed-card:has([data-target-url])`**（`:not(.feed-card)` 是把正常卡片排掉）。不要用 `.bili-feed-card:has(...)` 直接匹配，会把正常卡一起藏掉。
