@@ -74,7 +74,7 @@
               <col/>
               <col style="width: 340px"/>
               <col style="width: 58px"/>
-              <col style="width: 66px"/>
+              <col style="width: 186px"/>
             </colgroup>
             <thead>
             <tr>
@@ -121,9 +121,14 @@
               </td>
               <td class="cell-duration">{{ formatDuration(row.item.duration) }}</td>
               <td>
-                <button class="download-row-button" :disabled="state.running" @click="downloadRows([row])">
-                  下载
-                </button>
+                <div class="download-row-actions">
+                  <button class="download-row-button" :disabled="state.running" @click="downloadRows([row])">
+                    下载
+                  </button>
+                  <button class="download-row-button is-downloader" :disabled="sending" title="发送到本机下载器；DASH 会直接发音频+视频两条任务" @click="sendRowsToDownloader([row])">
+                    发送到下载器
+                  </button>
+                </div>
               </td>
             </tr>
             </tbody>
@@ -135,6 +140,9 @@
           <div class="download-actions">
             <button class="download-button" :disabled="!selectedCount || state.running" @click="downloadSelected">
               {{ state.running ? `下载中… (${state.finished}/${state.total})` : `下载选中 (${selectedCount})` }}
+            </button>
+            <button class="download-button is-send" :disabled="!selectedCount || sending" @click="sendSelectedToDownloader">
+              {{ sending ? '发送中…' : `发送到下载器 (${selectedCount})` }}
             </button>
             <button class="download-button is-plain" v-if="state.running" @click="stopRequested = true">停止</button>
             <button class="download-button is-plain" v-else @click="closeDownloadDialog">关闭</button>
@@ -157,6 +165,7 @@ import {
   getCachedDirectory,
   peekDirectoryInfo,
   pickDirectory,
+  probeMirrorSpeed,
   recallDirectory,
   publishDownloadedFile,
   saveStreamAsDownload,
@@ -174,6 +183,7 @@ import {
   videoDownloadList,
   videoDownloadState as state,
 } from '../utils/bilibili-download-state.js'
+import { chooseFastestStreams, downloaderRequestMeta, launchOhoUrls, packOhoTasks, tasksForStreams } from '../utils/downloader-bridge.js'
 
 // 合并入口：给用户看的那个网页版工具（站内 UI 不提内部工具名，只指向它）
 const MERGE_PAGE = 'https://littlearphone.github.io/ffmpeg-merge/'
@@ -185,6 +195,7 @@ const loading = ref(true)
 const loadError = ref('')
 const notice = ref('')
 const stopRequested = ref(false)
+const sending = ref(false)
 
 const selectedCount = computed(() => rows.value.filter(row => row.checked).length)
 const allChecked = computed(() => rows.value.length > 0 && rows.value.every(row => row.checked))
@@ -352,6 +363,60 @@ function validate(targets) {
 
 async function downloadSelected() {
   await downloadRows(rows.value.filter(row => row.checked))
+}
+
+// 发送到本机下载器：只解析流地址并发 oho://；下载/落盘/后处理都由下载器后台完成，不占用本页面。
+// DASH 发两条 file 任务（音频 _2 先入队、视频 _1 后入队）；progressive 发一条完整 mp4。
+async function sendRowsToDownloader(targets) {
+  if (sending.value) return
+  const list = (targets || []).filter(row => row && row.item)
+  if (!list.length) return
+  const invalid = validate(list)
+  if (invalid) {
+    notice.value = invalid
+    return
+  }
+  sending.value = true
+  const tasks = []
+  const failures = []
+  let okVideos = 0
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i]
+      notice.value = `正在解析并发送 (${i + 1}/${list.length})：${row.prefix || row.item.title || '视频'}`
+      try {
+        const streams = await resolveStreams(row.item, { preferQn: state.quality })
+        notice.value = `正在测速选择最快线路 (${i + 1}/${list.length})：${row.prefix || row.item.title || '视频'}`
+        const fastest = await chooseFastestStreams(streams, (urls) => probeMirrorSpeed(urls, { returnRanked: true }))
+        const meta = downloaderRequestMeta()
+        const sent = tasksForStreams(safeFileName(row.prefix), fastest, meta)
+        tasks.push(...sent)
+        okVideos++
+      } catch (error) {
+        failures.push(`${row.prefix || row.item?.title || '视频'}：${error?.message || String(error)}`)
+      }
+    }
+    if (tasks.length) {
+      launchOhoUrls(await packOhoTasks(tasks))
+      const detail = tasks.length > 1
+        ? `共 ${tasks.length} 条轨道（音频轨在前，合并交给 oho 自动任务）`
+        : `共 ${tasks.length} 条任务`
+      notice.value = failures.length
+        ? `已发送 ${okVideos} 个视频 / ${tasks.length} 条任务；${failures.length} 个失败：${failures[0]}`
+        : `已交给本机下载器：${detail}`
+    } else {
+      notice.value = `发送到下载器失败：${failures[0] || '没有可发送的任务'}`
+    }
+  } catch (error) {
+    notice.value = `发送到下载器失败：${error?.message || String(error)}`
+    logger.warn('发送到下载器失败', error)
+  } finally {
+    sending.value = false
+  }
+}
+
+async function sendSelectedToDownloader() {
+  await sendRowsToDownloader(rows.value.filter(row => row.checked))
 }
 
 // 换下载目录：选完立刻写进 IndexedDB，下次打开就是新目录
@@ -1043,6 +1108,26 @@ onUnmounted(() => {
         cursor: not-allowed;
         opacity: .5;
       }
+
+      &.is-downloader {
+        color: #ffe0b2;
+        border-color: #ffb36b66;
+        background-color: #ffb36b1f;
+
+        &:hover:not(:disabled) {
+          color: #1f1608;
+          border-color: #ffb36b;
+          background-color: #ffb36b;
+        }
+      }
+    }
+
+    .download-row-actions {
+      display: flex;
+      gap: .35em;
+      align-items: center;
+      justify-content: flex-end;
+      white-space: nowrap;
     }
   }
 
@@ -1079,6 +1164,18 @@ onUnmounted(() => {
 
       &:hover:not(:disabled) {
         background-color: #66b1ff;
+      }
+
+      &.is-send {
+        color: #ffe0b2;
+        border-color: #ffb36b66;
+        background-color: #ffb36b1f;
+
+        &:hover:not(:disabled) {
+          color: #1f1608;
+          border-color: #ffb36b;
+          background-color: #ffb36b;
+        }
       }
 
       &:disabled {

@@ -80,6 +80,9 @@ export function installAutoPictureInPicture() {
   let warned = false
   let lastMethod = ''
   let mediaSessionArmed = false
+  // 浏览器自动画中画（MediaSession handler）最后一次被调用的时间；用来避免它和
+  // visibilitychange 兜底路径同时点 B 站按钮（那是个 toggle，点两次等于没进/进错状态）
+  let lastMediaRequestAt = 0
 
   let channel = null
   try {
@@ -119,9 +122,7 @@ export function installAutoPictureInPicture() {
         pipWindow.close()
         return
       }
-      // B 站自绘的画中画小窗：再点一次它的按钮收起
-      const button = doc.querySelector('.bpx-player-ctrl-pip.bpx-state-entered')
-      if (button) button.click()
+      // 原生退出后按钮类名可能还在过渡态：不要在这种情况下再点按钮（那是 toggle，可能把播放器点坏）。
     } catch (error) { /* 忽略 */ }
   }
 
@@ -163,6 +164,7 @@ export function installAutoPictureInPicture() {
   // 浏览器（Chrome 134+ / 对应 Edge）自动画中画时调这个处理器。浏览器给的请求令牌让
   // 不需要"刚点过页面"也能进 PiP —— 这就是之前"必须先点一次暂停再点播放"的根源。
   async function handleMediaSessionPip(details) {
+    lastMediaRequestAt = Date.now()
     const reason = details?.reason === 'contentoccluded' ? '页面被切走（浏览器自动画中画）' : '浏览器请求进入画中画'
     if (isPipActive()) return
     const video = pickPlayingVideo(doc)
@@ -269,6 +271,8 @@ export function installAutoPictureInPicture() {
     awayTimer = win.setTimeout(() => {
       awayTimer = 0
       if (doc.visibilityState !== 'hidden') return
+      // 浏览器（MediaSession handler）已经在处理这次隐藏了，别再点一次按钮
+      if (mediaSessionArmed && Date.now() - lastMediaRequestAt < 3000) return
       enterPip(reason)
     }, AWAY_SETTLE_MS)
   }
@@ -277,10 +281,18 @@ export function installAutoPictureInPicture() {
     win.clearTimeout(awayTimer)
     awayTimer = 0
     if (!ownsPip) return
-    exitOwnPip()
+    // 不能在 focus 或 hidden→visible 的半路里退：B 站把 video 挪进了 Document PiP 窗口，
+    // 那时就 close 会把页面留在"video 已经搬走"的黑屏状态。等页面真的可见、再给浏览器/
+    // B 站自己的恢复逻辑一点时间；只有还占着 PiP 才由我们收尾。
+    win.setTimeout(() => {
+      if (doc.visibilityState !== 'visible') return
+      if (!ownsPip) return
+      exitOwnPip()
+    }, 80)
   }
 
-  win.addEventListener('focus', onReturn)
+  // 不再监听 window.focus：PiP 窗口关闭/弹出时 page 也可能收到 focus，那时页面还是 hidden 或
+  // 正在恢复，提前退出会打断 B 站的恢复，留下黑屏。
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState === 'hidden') {
       onHidden('页面切到后台/被遮挡')
