@@ -15,7 +15,56 @@ const buildVersion = () => {
   const elapsed = now.getTime() - monthStart.getTime()
   return `${now.getFullYear()}.${now.getMonth()}.${Math.floor(elapsed / 1000)}.${elapsed % 1000}`
 }
+// 模板里的 // @ 行是油猴头部数据，不是注释，清注释时不能删。
 const description = (version) => `// ==UserScript==
+// @name         裁之刃-无
+// @namespace    com.littelearphone.nihility
+// @version      ${version}
+// @description  群体攻击技能
+// @author       littelearphone
+// @downloadURL  ${UPDATE_URL}
+// @updateURL    ${UPDATE_URL}
+// @require      https://code.jquery.com/jquery-3.7.1.slim.min.js
+// @include      /https?://t.bilibili.com/.*/
+// @include      /https?://juejin.cn/post/.*/
+// @include      /https?://www.douyin.com/.*/
+// @include      /https?://www.baidu.com/s[?].*/
+// @include      /https?://www.jianshu.com/p/.*/
+// @include      /https?://tieba.baidu.com/p/.*/
+// @include      /https?://www.jb51.net/.*.html?/
+// @include      /https?://zhuanlan.zhihu.com/p/.*/
+// @include      /https?://blog.51cto.com/[^/]+/.*/
+// @include      /https?://www.zhihu.com/question/.*/
+// @include      /https?://baijiahao.baidu.com/s[?].*/
+// @include      /https?://(live|www).bilibili.com/.*/
+// @include      /https?://www.google.com/search[?].*/
+// @include      /https?://www.bilibili.com/video/BV.*/
+// @include      /https?://(cn|www).bing.com/search[?].*/
+// @include      /https?://www.51cto.com/article/.+.html/
+// @include      /https?://stackoverflow.com/questions/.*/
+// @include      /https?://developer.aliyun.com/article/.*/
+// @include      /https?://www.360doc.com/content/.*.shtml/
+// @include      /https?://www.douyu.com/directory/myFollow/
+// @include      /https?://jingyan.baidu.com/article/.*.html/
+// @include      /https?://dba.stackexchange.com/questions/.*/
+// @include      /https?://blog.csdn.net/[^/]+/article/details/.*/
+// @include      /https?://www.douyu.com/([0-9]+|topic/.*[?]rid=[0-9]+)/
+// @include      /https?://cloud.tencent.com.cn/developer/(information|article)/.*/
+// @include      /https?://developer.baidu.com/article/detail([.]html[?]id=.*|s/.*)/
+// @include      /https?://([a-z]+[.])?v2ex[.]com/.*/
+// @match        *://*/*
+// @grant        GM.setValue
+// @grant        GM_setValue
+// @grant        GM.getValue
+// @grant        GM_getValue
+// @grant        GM.addStyle
+// @grant        GM_addStyle
+// @grant        GM_xmlhttpRequest
+// @grant        GM_registerMenuCommand
+// @grant        GM.registerMenuCommand
+// @grant        GM_cookie
+// @run-at       document-start
+// ==/UserScript==
 `
 
 const inlineCss = rawCss => `(function () {

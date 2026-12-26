@@ -1,3 +1,13 @@
+// ==UserScript==
+// @name         test
+// @namespace    test
+// @version      2025-01-26
+// @description  try to take over the world!
+// @author       You
+// @match        https://www.shaoniandream.com/book_detail/*
+// @match        https://www.shaoniandream.com/readchapter/*
+// @grant        none
+// ==/UserScript==
 (async () => {
   function detectArticle() {
     const main = document.querySelector('#ChapterMain')
