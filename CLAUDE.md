@@ -89,6 +89,8 @@ node publish.js
 
 - **网页全屏 + Rich PiP 恢复后的结构错乱（已定位并修）**：Rich PiP 关闭后 B 站把 `.bpx-player-sending-bar` 放回 `.bpx-player-sending-area`，而没有放回网页全屏时的挂载点 `.bpx-player-control-bottom-center`。结果是 sending-area 占 34px 高，`.bpx-player-video-area` 从 900 缩成 866，controls 从 y=847 上移到 y=813，底部露出页面内容。修复在 `bilibili-pip.js`：PiP 退出（含 pagehide / leavepictureinpicture）后启动 3 秒的 layout fix 轮询（每 100ms），若容器 `data-screen=web` 且 sending-bar 不在 control-bottom-center 就 `center.appendChild(bar)`。实测 3 轮 Rich PiP 往返后 video 回到 1440×900、controls 回到 y=847，日志「已修复网页全屏下弹幕发送栏的位置」。
 
+- **电影/番剧页没有 new_pip 实验**：`https://www.bilibili.com/bangumi/play/ep9168503`（马戏之王）原始 `webAbTest.new_pip` 是 undefined，B 站自己的 PiP 按钮因 `newPipEnabled=false` 走 legacy 原生 video PiP；UGC 视频的 new_pip 实验为真时走 Rich PiP。`bilibili-pip.js` 在点击按钮前调用 `enableBilibiliRichPip()`，把 `window.webAbTest.new_pip` 设为字符串 `'1'`；此电影页立即变为 Document PiP 且视频可正常播放（测试 hidden 后 docPip:true、dpVideo paused:false、切回 docPip:false），与其他视频一致。
+
 ### B 站首页信息流
 
 `src/views/BilibiliVideo.vue` 的全局样式块（`html:has([www-bilibili-com])`）里藏广告/推荐位。首页带 `data-target-url` 的推广卡选择器是 **`:not(.feed-card) > .bili-feed-card:has([data-target-url])`**（`:not(.feed-card)` 是把正常卡片排掉）。不要用 `.bili-feed-card:has(...)` 直接匹配，会把正常卡一起藏掉。

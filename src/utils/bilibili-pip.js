@@ -76,6 +76,13 @@ export function installAutoPictureInPicture() {
     }
   }
 
+  function enableBilibiliRichPip() {
+    try {
+      if (!win.webAbTest || typeof win.webAbTest !== 'object') win.webAbTest = {}
+      win.webAbTest.new_pip = '1'
+    } catch (error) { }
+  }
+
   function isPipActive() {
     if (doc.pictureInPictureElement) return true
     return !!documentPipWindow()
@@ -181,6 +188,7 @@ export function installAutoPictureInPicture() {
     if (isPipActive()) return
     const video = pickPlayingVideo(doc)
     if (!video) return
+    enableBilibiliRichPip()
     let button = findBilibiliPipButton(doc, video)
     if (!button) button = await waitForBilibiliPipButton(800)
     if (!button) {
@@ -226,6 +234,7 @@ export function installAutoPictureInPicture() {
     if (!video) return
     entering = true
     try {
+      enableBilibiliRichPip()
       let button = findBilibiliPipButton(doc, video)
       if (!button) button = await waitForBilibiliPipButton(800)
       if (!button) {
