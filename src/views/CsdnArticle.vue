@@ -1,8 +1,8 @@
 <template>
-  <!-- 阅读模式开关：圆形图标按钮，位置固定，不抢正文的地方 -->
+  
   <button class="csdn-read-toggle" :class="{ 'is-on': reading }" :title="buttonTitle" :aria-label="buttonTitle" @click="toggleReading">
     <svg class="csdn-read-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <!-- 打开的书：竖线是书脊，两侧页片 -->
+      
       <path d="M12 6.4C10.2 5 7.7 4.3 4.2 4.6v13.2c3.4-.3 5.9.4 7.8 1.8 1.9-1.4 4.4-2.1 7.8-1.8V4.6c-3.5-.3-6 .4-7.8 1.8Z"
             fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
       <path d="M12 6.4v13.2" stroke="currentColor" stroke-width="1.8"/>

@@ -12,15 +12,11 @@
   </div>
 </template>
 <script setup>
-// 居中的通用小弹窗（浮动面板够不着时用：网页全屏、真全屏）。
-// 内容由调用方通过 slot 给——面板与弹窗共用同一份内容组件，见 SettingsContent.vue。
 import { onMounted, onUnmounted } from 'vue'
 
 defineProps({ title: { type: String, default: '' } })
 const emit = defineEmits(['close'])
 
-// click 的 target 是"按下与松开两处的共同祖先"：在输入框/滑块里按下、拖到框外松手也会冒泡到这里，
-// 所以必须记住按下时按在哪，否则一拖就把弹窗关了（下载弹窗踩过同一个坑）。
 let maskPressTarget = null
 
 function onMaskPointerDown(event) {

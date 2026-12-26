@@ -1,12 +1,12 @@
 <template>
-  <!-- 收起形态：只留一个小条，页面照常操作，下载不停 -->
+  
   <div class="nihility-download-mini" v-if="state.collapsed" @click="expandDownloadDialog">
     <span class="mini-dot" :class="{ 'is-running': state.running }"></span>
     <span class="mini-text">{{ miniText }}</span>
-    <!-- 下载中直接在收起的小条上给「停止」：弹窗已经自动收了，别让用户为了停止再点开 -->
+    
     <span class="mini-stop" v-if="state.running" title="停止下载（当前这一集会被中断）" @click.stop="stopRequested = true">停止</span>
     <span class="mini-action">展开</span>
-    <!-- 下载中不给"彻底关掉"：那会把循环一起带走 -->
+    
     <span class="mini-close" v-if="!state.running" title="关掉（会丢掉这次的列表）" @click.stop="closeDownloadDialog">×</span>
   </div>
 
@@ -17,8 +17,7 @@
           <span class="download-title-text">{{ listTitle || '视频下载' }}</span>
           <span class="download-title-sub" v-if="!loading && !loadError">共 {{ rows.length }} 个视频</span>
         </div>
-        <!-- 「关闭」和「收起」对用户是同一件事：把窗口弄走、别打断下载。
-             所以只留一个 ×（＝收起），要彻底结束这次会话时用底部那个「关闭」。 -->
+        
         <button class="download-header-button is-close" title="收起（下载继续）"
                 @click="collapseDownloadDialog">×</button>
       </header>
@@ -33,8 +32,7 @@
             <span>全选</span>
           </label>
           <span class="download-selected">已选 {{ selectedCount }} 个</span>
-          <!-- 清晰度：请求一律要"这个账号能给的最全一档"，所以换这个选择**不会多发任何请求**，
-               只是在响应带回来的整个阶梯里本地挑（挑"不高于它、最接近的一档"）。 -->
+          
           <label class="download-quality"
                  title="按“不高于此档、该集自己能给的最高档”下载：某集没有 4K 会自动降到它的最高档，不会失败。这是偏好不是保证，实际拿到哪一档看状态列。">
             <span>清晰度</span>
@@ -54,7 +52,7 @@
               </option>
             </select>
           </label>
-          <!-- 记住的目录得能改：不点它的话用户没法知道下到哪、也没法换 -->
+          
           <button class="download-dir" :disabled="state.running" @click="changeDirectory" :title="directoryTitle">
             {{ directoryName ? `目录：${directoryName}` : '选择目录' }}
           </button>
@@ -96,12 +94,11 @@
                 <div class="prefix-cell">
                   <input class="download-prefix" type="text" v-model="row.prefix" :disabled="row.phase === 'running'"
                          :title="row.item.title" :placeholder="row.item.title"/>
-                  <!-- 名字是兜底来的（页面上那个字段是投稿工具生成的编号）→ 显式提醒核对，别静默给个错名字 -->
+                  
                   <span class="prefix-warn" v-if="row.item.nameAuto"
                         title="页面上那一集显示的名字像是投稿工具生成的编号，这里已退回用视频标题/序号，建议核对">⚠</span>
                 </div>
-                <!-- 前缀本来就是从标题来的（title === name，prefix === safeFileName(name)），
-                     所以平时不重复渲染标题；只有手改过前缀才把原标题补在下面，免得改完忘了原来叫什么 -->
+                
                 <div class="prefix-origin" v-if="row.prefix !== row.item.prefix" :title="row.item.title">
                   原标题：{{ row.item.title }}
                 </div>
@@ -112,9 +109,7 @@
                   {{ statusText(row) }}
                 </div>
                 <div class="status-bar" v-if="row.phase === 'running'">
-                  <!-- 总量还没凑齐时**不画填充**：以前这里画的是"40% 宽的滑块左右扫"（is-unknown），
-                       它的右边缘会从 40% 扫到 100% 再扫回来，看起来就是"先涨到 100% 又退回 0"。
-                       没有真实百分比就不给假进度，宁可空着（状态行有字节数和速度）。 -->
+                  
                   <div class="status-bar-fill" v-if="row.tracksKnown"
                        :style="{ width: `${(row.percent * 100).toFixed(1)}%` }"></div>
                 </div>

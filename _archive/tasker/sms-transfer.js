@@ -1,9 +1,7 @@
-//下面的三个变量值需要修改
 var ID = "ww4719b360fb222840";
 var SECRET = "rp85qwoarw_UeVzmrTtA38o9_rwiFe8cYt3B4q9vvfw";
 var AGENTID = "1000002";
 
-//定义post方法
 function posthttp(url, data) {
     var xhr = new XMLHttpRequest();
     xhr.addEventListener("readystatechange", function () {
@@ -16,7 +14,6 @@ function posthttp(url, data) {
     return xhr.responseText;
 }
 
-//定义get方法
 function gethttp(url) {
     var xhr = new XMLHttpRequest();
     xhr.addEventListener("readystatechange", function () {
@@ -29,11 +26,9 @@ function gethttp(url) {
     return xhr.responseText;
 }
 
-//获取token
 var gettoken = "https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=" + ID + "&corpsecret=" + SECRET;
 var ACCESS_TOKEN = JSON.parse(gethttp(gettoken)).access_token;
 
-//发送消息(文本)
 var SMSRF = global('SMSRF');
 var SMSRB = global('SMSRB');
 var SMSRT = global('SMSRT');

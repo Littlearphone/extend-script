@@ -1,6 +1,5 @@
 <template>
-  <!-- 设置只从油猴面板菜单进（「脚本设置」）：浮动按钮在网页全屏时本来就够不着，
-       而菜单永远挡不住，还省掉一个会盖在视频上的浮层。 -->
+  
   <SettingsDialog v-if="settingsDialogOpen" title="脚本设置" @close="settingsDialogOpen = false">
     <SettingsContent
       v-model:inject-config="injectConfig"
@@ -31,7 +30,7 @@ const fullWebScreen = ref(config.fullWebScreen || false)
 const playbackRouting = ref(isPlaybackRoutingEnabled())
 watch(playbackRouting, value => {
   setPlaybackRouting(value)
-  try { GM_setValue('bilibili-playback-route', value === true) } catch (error) { /* 本地开发没有 GM_* */ }
+  try { GM_setValue('bilibili-playback-route', value === true) } catch (error) {  }
 })
 const playbackRate = ref(config.playbackRate || 1.25)
 const speedAdjustable = ref(location.hostname !== 'live.bilibili.com')

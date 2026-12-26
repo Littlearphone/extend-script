@@ -78,7 +78,7 @@ export async function chooseFastestStreams(streams, probe) {
       const candidates = Array.isArray(found) ? found : (found ? [found] : [])
       completeRanking = Array.isArray(found) && candidates.length > 0
       ranked = candidates.filter((url, i) => group.urls.includes(url) && candidates.indexOf(url) === i)
-    } catch (error) { /* 测速失败按原顺序回退 */ }
+    } catch (error) {  }
     if (!ranked.length) ranked = group.urls
     const extras = completeRanking ? [] : group.urls.filter((url) => !ranked.includes(url))
     return { ...group, urls: [...ranked, ...extras] }

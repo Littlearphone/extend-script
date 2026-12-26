@@ -223,14 +223,14 @@ export async function probeMirrorSpeed(urls, {
     const cleanup = () => {
       if (timer) clearTimeout(timer)
       timer = null
-      try { if (signal && onOuterAbort) signal.removeEventListener('abort', onOuterAbort) } catch (error) { /* 忽略 */ }
+      try { if (signal && onOuterAbort) signal.removeEventListener('abort', onOuterAbort) } catch (error) {  }
     }
     const finish = (result) => {
       if (finished) return
       finished = true
       cleanup()
-      try { if (reader) reader.cancel().catch(() => {}) } catch (error) { /* 忽略 */ }
-      try { controller.abort() } catch (error) { /* 忽略 */ }
+      try { if (reader) reader.cancel().catch(() => {}) } catch (error) {  }
+      try { controller.abort() } catch (error) {  }
       resolve(result)
     }
     const onOuterAbort = () => finish({ url, ok: false, error: 'aborted' })
@@ -434,13 +434,13 @@ async function probeTotalSize(urls, limitFor) {
       if (response.status !== 206) {
         try {
           await response.body?.cancel()
-        } catch (error) { /* 忽略 */ }
+        } catch (error) {  }
         continue
       }
       const total = Number((response.headers.get('content-range') || '').split('/')[1]) || 0
       try {
         await response.body?.cancel()
-      } catch (error) { /* 忽略 */ }
+      } catch (error) {  }
       if (total > 0) return total
     } catch (error) {
     } finally {

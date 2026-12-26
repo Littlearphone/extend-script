@@ -46,7 +46,6 @@ body[tieba-baidu-com] {
     }
   }
 
-  // 新版贴吧
   &.cos-tieba {
     .center-content {
       margin: 0;

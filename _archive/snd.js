@@ -1,13 +1,3 @@
-// ==UserScript==
-// @name         test
-// @namespace    test
-// @version      2025-01-26
-// @description  try to take over the world!
-// @author       You
-// @match        https://www.shaoniandream.com/book_detail/*
-// @match        https://www.shaoniandream.com/readchapter/*
-// @grant        none
-// ==/UserScript==
 (async () => {
   function detectArticle() {
     const main = document.querySelector('#ChapterMain')
@@ -71,15 +61,12 @@
         ],
       }
       const writeHandle = await window.showSaveFilePicker(options)
-      // Create a FileSystemWritableFileStream to write to.
       const writable = await writeHandle.createWritable()
       window.addEventListener('message', async function (event) {
-        // Write the contents of the file to the stream.
         await writable.write(event.data + '\n')
         if (links.length) {
           iterateLinks(links)
         } else {
-          // Close the file and write the contents to disk.
           await writable.close()
         }
       })

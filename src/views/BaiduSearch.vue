@@ -17,11 +17,11 @@
     </div>
     <div class="nihility-config-item" v-if="injectConfig">
       <Number label="背景模糊" v-model="bgBlur"/>
-      <!--<Slider label="背景模糊" v-model="bgBlur" max="50">-->
-      <!--  <template #tips="{value}">-->
-      <!--    {{ value }}px-->
-      <!--  </template>-->
-      <!--</Slider>-->
+      
+      
+      
+      
+      
     </div>
   </Settings>
 </template>
@@ -183,12 +183,10 @@ function handleSettingsMounted() {
       initialX: initX,
       initialY: initY,
       minX: 0, minY: 0,
-      // 上限按当前视口重算：写死 maxX/maxY 的话，窗口变大后按钮拖不到新的右边/下边
       viewportBound: true,
     }))
     settingsElement.value.updatePosition()
     settingsElement.value.closePanel()
-    // 等页面布局稳定后做一次性视口修正
     setTimeout(() => relocateDraggableElements(), 3000)
   })
   pagination.value.offScrollListener()
@@ -772,9 +770,7 @@ html:has([www-baidu-com]) {
     text-align: right;
   }
 
-  //.newTimeFactor_before_abs,
   .new-pmd span.c-color-gray2 {
-    //width: 72px;
     padding: 2px 8px;
     margin-right: 8px;
     text-align: center;
@@ -797,11 +793,6 @@ html:has([www-baidu-com]) {
     width: fit-content !important;
   }
 
-  //.newTimeFactor_before_abs > *,
-  //.c-gap-top-small span.c-color-gray2,
-  //.c-gap-top-middle span.c-color-gray2 {
-  //  color: white !important;
-  //}
 
   a.kuaizhao,
   [data-click*='snapshot'] {

@@ -67,7 +67,7 @@ async function probeHost(win, url) {
       if (!firstChunkAt) firstChunkAt = win.performance.now()
       bytes += value.length
     }
-    try { await reader.cancel() } catch (error) { /* 忽略 */ }
+    try { await reader.cancel() } catch (error) {  }
     const transferMs = win.performance.now() - (firstChunkAt || started)
     recordRate(host, bytes, transferMs)
     logger.debug(`播放选路：探测 ${host} → ${(rateOf(host) * 1000 / 1024 / 1024).toFixed(2)} MB/s`)
@@ -157,7 +157,7 @@ export function installPlaybackTuning() {
   try {
     const raw = GM_getValue('bilibili-playback-route', false)
     routingEnabled = raw === true || raw === 'true'
-  } catch (error) { /* 本地开发没有 GM_* 就用默认值（关） */ }
+  } catch (error) {  }
 
   const prototype = win.XMLHttpRequest.prototype
   const rawOpen = prototype.open
@@ -190,7 +190,7 @@ export function installPlaybackTuning() {
           const host = hostOf(xhr.responseURL || xhr.__nihilityMediaUrl)
           recordRate(host, bytes, win.performance.now() - startedAt)
           if (xhr.status >= 400 && host) badHosts.add(host)
-        } catch (error) { /* 忽略 */ }
+        } catch (error) {  }
       })
     }
     if (xhr.__nihilityPlayurl) {
@@ -207,7 +207,7 @@ export function installPlaybackTuning() {
           if (!json) return
           collectCandidates(json)
           scheduleProbes(win)
-        } catch (error) { /* 不是 JSON 就算了 */ }
+        } catch (error) {  }
       })
     }
     return rawSend.apply(this, args)
@@ -237,7 +237,7 @@ function pollPlayinfo(win) {
         collectCandidates(raw)
         scheduleProbes(win)
       }
-    } catch (error) { /* 忽略 */ }
+    } catch (error) {  }
     if (pathUrls.size > 0 || tries >= 40) clearInterval(timer)
   }, 500)
 }
@@ -305,7 +305,7 @@ export function installPlaybackStats(video) {
     try {
       const quality = video.getVideoPlaybackQuality?.()
       if (quality) stats.droppedFrames = quality.droppedVideoFrames
-    } catch (error) { /* 忽略 */ }
+    } catch (error) {  }
     setTimeout(sampleQuality, 5000)
   }
   sampleQuality()

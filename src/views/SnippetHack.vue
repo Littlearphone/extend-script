@@ -5,7 +5,6 @@ import { onMounted } from 'vue'
 
 onMounted(() => {
   if (location.hostname === 'www.jb51.net') {
-    // TODO 解除复制限制
   }
 })
 </script>

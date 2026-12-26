@@ -1,6 +1,3 @@
-// 原 nihility 目标页面的 URL 正则表（纯数据，不 import .vue、不碰 DOM）。
-// 为什么单独抽出来：@match *://*/* 之后脚本会在所有 http(s) 页面运行，入口 gate 和 vite 的公共样式注入
-// 都要用同一份“哪些页面才是原目标站点”；vite.config.js 在 Node 里不能加载 .vue。
 export const ROUTE_PATTERNS = [
   ['https?://localhost(:\\d+)?.*', 'BilibiliVideo'],
   ['https?://juejin.cn/post/.*', 'SnippetHack'],
@@ -31,7 +28,6 @@ export const ROUTE_PATTERNS = [
   ['https?://developer.baidu.com/article/detail([.]html[?]id=.*|s/.*)', 'BaiduArticle'],
 ]
 
-// 只认“从 URL 开头就匹配”的目标页：@match 全站后，别的站点把目标地址塞进查询参数/路径时绝不能误挂原功能。
 export function matchNihilityRoute(href, patterns = ROUTE_PATTERNS) {
   const value = String(href || '')
   if (!/^https?:\/\//i.test(value)) return null

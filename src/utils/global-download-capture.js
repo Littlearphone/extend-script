@@ -1,6 +1,3 @@
-// 全局普通下载接管（任意 http(s) 页面，document-start 初始化）：
-// 拦截“普通文件下载”的 <a> 左键点击与脚本 anchor.click()，生成 file 任务交给本机 fx 下载器（oho://addz/…）。
-// 只接管下载入口：不嗅探媒体/网页；只认显式 download 属性或常见普通下载扩展名；失败回退浏览器默认下载。
 import {
   MAX_BATCH_URL_LENGTH,
   OHO_ANCHOR_ATTR,
@@ -14,7 +11,6 @@ export const CAPTURE_ENABLED_KEY = 'nihility-global-download-capture-enabled'
 export const CAPTURE_TOAST_ID = 'nihility-global-capture-toast'
 export const CAPTURE_MENU_KEY = 'global-download-capture'
 
-// 常见“普通下载”文件类型；故意不含 mp4/m3u8/mp3/图片/html 等媒体与网页（交回浏览器或油猴嗅探）。
 export const DOWNLOAD_EXTENSIONS = [
   'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'tbz2', 'xz', 'txz', 'zst', 'lz', 'lzma', 'cab', 'arj',
   'iso', 'img', 'wim', 'vhd', 'vmdk',
@@ -42,13 +38,6 @@ function safeDecode(value) {
   }
 }
 
-/**
- * 判断一个 <a> 是否属于“普通下载”：
- * 显式 download 属性（含空值）且 URL 为 http(s)，或 URL pathname 以常见下载扩展名结尾（忽略 query/hash/大小写）。
- * @param {{ href?: string|null, download?: string|null }} attrs getAttribute 原值（download 为 null 表示无属性）
- * @param {string} pageHref 当前页面 URL，用于解析相对地址
- * @returns {{ url: string, explicit: boolean, downloadAttr: string|null } | null}
- */
 export function classifyDownloadLink(attrs = {}, pageHref = 'https://example.invalid/') {
   const rawHref = typeof attrs.href === 'string' ? attrs.href.trim() : ''
   if (!rawHref || rawHref.startsWith('#')) return null
@@ -68,7 +57,6 @@ export function classifyDownloadLink(attrs = {}, pageHref = 'https://example.inv
   }
 }
 
-// 只接普通左键点击：修饰键（交给浏览器新标签/新窗口/另存等）、非左键、已被别处 preventDefault 的都不碰。
 export function isPlainLeftClick(event) {
   if (!event) return false
   if (event.defaultPrevented) return false
@@ -77,7 +65,6 @@ export function isPlainLeftClick(event) {
   return true
 }
 
-// 我们自己的隐藏 oho 唤起 anchor 必须跳过，否则会把“唤起下载器”的点击当成普通下载再接管一次。
 export function isOwnOhoAnchor(anchor) {
   if (!anchor) return false
   try {
@@ -98,7 +85,6 @@ export function findAnchor(target) {
       if (found) return found
     }
   } catch (error) {
-    // 落到手工向上找 parent
   }
   while (node) {
     try {
@@ -122,7 +108,6 @@ export function sanitizeDownloadName(raw) {
   if (!name || name === '.' || name === '..') return ''
   const chars = [...name]
   if (chars.length <= MAX_NAME_CHARS) return name
-  // 名字会进 fx 保存路径：截断时保留扩展名，给下载器的重名后缀留出 Windows 路径预算。
   const dot = name.lastIndexOf('.')
   const tail = dot > 0 ? [...name.slice(dot)] : []
   const ext = tail.length > 0 && tail.length <= 16 ? name.slice(dot) : ''
@@ -147,20 +132,16 @@ export function taskNameFromLink({ download, href } = {}, pageHref = 'https://ex
   try {
     resolvedHref = new URL(String(href || ''), pageHref).href
   } catch (error) {
-    // href 不合法时交给 basenameFromUrl 回落
   }
   return basenameFromUrl(resolvedHref) || 'download'
 }
 
-// 合并 Cookie：GM_cookie.list({url}) 的结果按 path 更长的优先并去重（同名取第一条），
-// 再用 document.cookie 补齐 GM 拿不到的名字（GM_cookie 不可用/失败时就是纯 document.cookie）。
 export function mergeCookieHeader(gmCookies, documentCookie = '') {
   const seen = new Set()
   const parts = []
   const list = Array.isArray(gmCookies)
     ? gmCookies.filter(cookie => cookie && typeof cookie.name === 'string' && cookie.name && cookie.value != null)
     : []
-  // 稳定排序：path 长的在前，同一 path 保持 GM 返回顺序（RFC 6265 更具体的路径先发）。
   list.sort((a, b) => String(b.path || '').length - String(a.path || '').length)
   for (const cookie of list) {
     if (seen.has(cookie.name)) continue
@@ -179,8 +160,6 @@ export function mergeCookieHeader(gmCookies, documentCookie = '') {
   return parts.join('; ')
 }
 
-// Tampermonkey 的 GM_cookie.list 支持 Promise 与回调两种；Violentmonkey 只有 Promise。
-// 兼容两种形状；超时/报错/不是数组都返回 null，让调用方回退 document.cookie。
 export function listCookiesViaGm(gmCookie, url, timeoutMs = DEFAULT_COOKIE_TIMEOUT_MS) {
   return new Promise((resolve) => {
     if (!gmCookie || typeof gmCookie.list !== 'function') {
@@ -226,8 +205,6 @@ export function buildCaptureTask({ href, download, pageHref, userAgent, language
   }
 }
 
-// 优先 oho://addz/<gzip base64url>（复用 downloader-bridge.packOhoTasks，含 28000 上限校验）；
-// 压缩不可用（老浏览器/注入环境没有 CompressionStream）时兜底未压缩 oho://add/<base64url>。
 export async function buildDownloadOhoUrl(task, deps = {}) {
   const pack = deps.packOhoTasks || packOhoTasks
   const build = deps.buildOhoUrl || buildOhoUrl
@@ -248,10 +225,6 @@ export async function buildDownloadOhoUrl(task, deps = {}) {
   return fallback
 }
 
-/**
- * 安装全局下载接管。返回 { installed, dispose, readEnabled, writeEnabled }。
- * 依赖可通过 options 注入（测试用）；默认读浏览器全局与 Tampermonkey API。
- */
 export function installGlobalDownloadCapture(options = {}) {
   const doc = options.document || (typeof document !== 'undefined' ? document : null)
   const win = options.window || (typeof window !== 'undefined' ? window : null)
@@ -269,8 +242,8 @@ export function installGlobalDownloadCapture(options = {}) {
   const buildUrl = options.buildUrl || buildDownloadOhoUrl
   const cookieTimeoutMs = Number.isFinite(options.cookieTimeoutMs) ? options.cookieTimeoutMs : DEFAULT_COOKIE_TIMEOUT_MS
   const dedupeWindowMs = Number.isFinite(options.dedupeWindowMs) ? options.dedupeWindowMs : DEFAULT_DEDUPE_WINDOW_MS
-  const logInfo = options.logInfo || ((message) => { try { console.info('[nihility 下载接管]', message) } catch (error) { /* 日志失败忽略 */ } })
-  const logWarn = options.logWarn || ((message, detail) => { try { console.warn('[nihility 下载接管]', message, detail || '') } catch (error) { /* 日志失败忽略 */ } })
+  const logInfo = options.logInfo || ((message) => { try { console.info('[nihility 下载接管]', message) } catch (error) {  } })
+  const logWarn = options.logWarn || ((message, detail) => { try { console.warn('[nihility 下载接管]', message, detail || '') } catch (error) {  } })
 
   const getPref = options.getValue || (typeof GM_getValue === 'function' ? GM_getValue : null)
   const setPref = options.setValue || (typeof GM_setValue === 'function' ? GM_setValue : null)
@@ -291,7 +264,6 @@ export function installGlobalDownloadCapture(options = {}) {
         return !(value === '0' || value === 'false')
       }
     } catch (error) {
-      // 偏好读取失败按启用处理
     }
     return true
   }
@@ -300,7 +272,6 @@ export function installGlobalDownloadCapture(options = {}) {
       if (typeof setPref === 'function') setPref(CAPTURE_ENABLED_KEY, enabled)
       else if (fallbackStorage) fallbackStorage.setItem(CAPTURE_ENABLED_KEY, enabled ? '1' : '0')
     } catch (error) {
-      // 写偏好失败不影响本次接管
     }
   }
 
@@ -328,11 +299,9 @@ export function installGlobalDownloadCapture(options = {}) {
         try {
           if (el && typeof el.remove === 'function') el.remove()
         } catch (error) {
-          // 页面已移除 toast
         }
       }, isError ? 5000 : 3000)
     } catch (error) {
-      // 反馈失败不能影响下载
     }
   }
 
@@ -345,11 +314,9 @@ export function installGlobalDownloadCapture(options = {}) {
       const el = typeof doc.getElementById === 'function' ? doc.getElementById(CAPTURE_TOAST_ID) : null
       if (el && typeof el.remove === 'function') el.remove()
     } catch (error) {
-      // 忽略
     }
   }
 
-  // 菜单只在顶层窗口注册：iframe 会各注册一份，同名条目合并但回调会在每个 frame 跑。
   let menuTitle = ''
   function isTopWindow() {
     try {
@@ -394,8 +361,6 @@ export function installGlobalDownloadCapture(options = {}) {
     }
   }
 
-  // 只在“已 preventDefault 且投递失败”时回退：直接调保存的原生 click，绕过我们的 prototype 补丁；
-  // 派发的 click 事件若冒泡，document 监听据 fallbackAnchors 放行，避免再次接管形成回环。
   function fallbackToBrowser(anchor) {
     if (!anchor || typeof nativeClick !== 'function') return
     fallbackAnchors.add(anchor)
@@ -468,9 +433,6 @@ export function installGlobalDownloadCapture(options = {}) {
     }
   }
 
-  // 用户左键点击：document 捕获阶段最先看到；命中才 preventDefault + 阻止同一事件继续传播
-  // （站点自己的 click 处理器若再触发表单/导航会双下载，所以这里用 stopImmediatePropagation；
-  // 代价是命中普通下载链接的那次点击不再传给站点统计/菜单类监听。未命中的点击完全不碰。）
   function onClick(event) {
     try {
       if (disposed || !readEnabled()) return
@@ -484,12 +446,10 @@ export function installGlobalDownloadCapture(options = {}) {
       try {
         if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
       } catch (error) {
-        // 继续尝试 stopPropagation
       }
       try {
         if (typeof event.stopPropagation === 'function') event.stopPropagation()
       } catch (error) {
-        // 已 preventDefault，仍继续投递
       }
       void deliver(anchor, target, pageHref)
     } catch (error) {
@@ -497,8 +457,6 @@ export function installGlobalDownloadCapture(options = {}) {
     }
   }
 
-  // 脚本触发的 anchor.click()（含 detached anchor）：不调用原生 click，命中则自己投递；
-  // 未命中/暂停/自己的 oho anchor 原样走原生 click。
   function patchedClick(...args) {
     try {
       if (!disposed && readEnabled() && !fallbackAnchors.has(this) && !isOwnOhoAnchor(this)) {
@@ -530,12 +488,10 @@ export function installGlobalDownloadCapture(options = {}) {
     try {
       doc.removeEventListener('click', onClick, true)
     } catch (error) {
-      // 忽略
     }
     try {
       if (anchorProto.click === patchedClick) anchorProto.click = nativeClick
     } catch (error) {
-      // 忽略
     }
     removeToast()
     recentKeys.clear()

@@ -78,8 +78,6 @@ function createLogger() {
   return instance
 }
 
-// @match 全站后，window.logger / window.tuner / window.CONSOLE_* 这些通用名字只在 nihility 原目标页面保留
-// （既有调试脚本可能依赖），其它站点用模块内实例，不往宿主的 window 上塞全局。
 let isTarget = false
 try {
   isTarget = typeof location !== 'undefined' && isNihilityTarget(location.href)

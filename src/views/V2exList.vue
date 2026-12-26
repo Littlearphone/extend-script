@@ -1,10 +1,7 @@
 <template>
-  <!-- 主题切换：圆形图标按钮，贴右侧边缘竖着放；当前模式放 title 里，文字不占地方。
-       图标用内联 SVG 而不是 ☀/☾ 这类字形——那些字形的"墨迹"不在 em 框中心，
-       不管怎么 line-height/flex 都看着偏；SVG 的几何中心就是盒子中心。 -->
+  
   <button class="v2ex-theme" :class="{ 'is-dark': isDark }" :title="themeTitle" :aria-label="themeTitle" @click="cycleTheme">
-    <!-- 图标只反映**模式**（自动/浅色/深色），不反映"解析出来是明还是暗"：
-         否则"自动 + 系统深色"会显示成月牙，和深色状态一模一样，看起来像重复了。 -->
+    
     <svg v-if="themeMode === 'light'" class="v2ex-theme-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
       <circle cx="12" cy="12" r="4.2" fill="currentColor"/>
       <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -15,15 +12,13 @@
       <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="currentColor"/>
     </svg>
     <svg v-else class="v2ex-theme-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <!-- 自动＝左半描边 + 右半实心。左半的半径要**扣掉描边的一半**（7.5 + 1 = 8.5），
-           否则描边外沿比实心半径多出 1px，两半对不齐，看着像画了两个圈。 -->
+      
       <path d="M12 4.5a7.5 7.5 0 0 0 0 15" fill="none" stroke="currentColor" stroke-width="2"/>
       <path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/>
     </svg>
   </button>
 
-  <!-- 卡片化是纯 CSS（不动 V2EX 的 DOM，分页/排序都不受影响），这里只放两样东西：
-       弹窗看帖、以及选中 base64 时那个小浮条。 -->
+  
   <div class="v2ex-mask" v-if="topicOpen" @pointerdown.self="closeTopic" @click.self="closeTopic">
     <div class="v2ex-modal">
       <header class="v2ex-head">
@@ -68,7 +63,7 @@
     </div>
   </div>
 
-  <!-- 选中 base64 时的小浮条（点一下才解码，不自动弹） -->
+  
   <div class="v2ex-b64" v-if="b64.open" :style="{ left: `${b64.x}px`, top: `${b64.y}px` }"
        @mousedown.prevent @click="decodeSelection">
     {{ b64.label }}

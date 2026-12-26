@@ -87,19 +87,46 @@ export function installAutoPictureInPicture() {
     try { win.localStorage.setItem(STORAGE_KEY, windowTag) } catch (error) { }
   }
 
+  let layoutFixTimer = 0
+  let layoutFixUntil = 0
+
+  function fixWebFullscreenLayout() {
+    const container = doc.querySelector('.bpx-player-container')
+    if (!container || container.getAttribute('data-screen') !== 'web') return
+    const center = container.querySelector('.bpx-player-control-bottom-center')
+    const bar = container.querySelector('.bpx-player-sending-bar')
+    if (!center || !bar || bar.parentElement === center) return
+    center.appendChild(bar)
+    logger.debug('自动画中画：已修复网页全屏下弹幕发送栏的位置')
+  }
+
+  function startWebFullscreenLayoutFix() {
+    layoutFixUntil = Date.now() + 3000
+    if (layoutFixTimer) return
+    const tick = () => {
+      layoutFixTimer = 0
+      fixWebFullscreenLayout()
+      if (Date.now() < layoutFixUntil) layoutFixTimer = win.setTimeout(tick, 100)
+    }
+    tick()
+  }
+
   async function exitOwnPip() {
     ownsPip = false
+    let exited = false
     try {
       if (doc.pictureInPictureElement) {
         await doc.exitPictureInPicture()
-        return
-      }
-      const pipWindow = documentPipWindow()
-      if (pipWindow) {
-        pipWindow.close()
-        return
+        exited = true
+      } else {
+        const pipWindow = documentPipWindow()
+        if (pipWindow) {
+          pipWindow.close()
+          exited = true
+        }
       }
     } catch (error) { }
+    if (exited) startWebFullscreenLayoutFix()
   }
 
   function yieldTo(owner) {
@@ -121,13 +148,19 @@ export function installAutoPictureInPicture() {
   doc.addEventListener('enterpictureinpicture', () => { claim() }, true)
   doc.addEventListener('leavepictureinpicture', () => {
     if (ownsPip && !isPipActive()) ownsPip = false
+    startWebFullscreenLayoutFix()
   }, true)
 
   try {
     const dpip = win.documentPictureInPicture
     dpip?.addEventListener?.('enter', () => {
       claim()
-      try { dpip.window?.addEventListener('pagehide', () => { if (ownsPip) ownsPip = false }, { once: true }) } catch (error) { }
+      try {
+        dpip.window?.addEventListener('pagehide', () => {
+          if (ownsPip) ownsPip = false
+          startWebFullscreenLayoutFix()
+        }, { once: true })
+      } catch (error) { }
     })
   } catch (error) { }
 
@@ -227,7 +260,10 @@ export function installAutoPictureInPicture() {
     if (!pipWindow || pipWindow.__nihilityPipWatched) return
     pipWindow.__nihilityPipWatched = true
     try {
-      pipWindow.addEventListener('pagehide', () => { if (ownsPip) ownsPip = false }, { once: true })
+      pipWindow.addEventListener('pagehide', () => {
+        if (ownsPip) ownsPip = false
+        startWebFullscreenLayoutFix()
+      }, { once: true })
     } catch (error) { }
   }
 

@@ -15,8 +15,6 @@ export function addStyle(id, style) {
     return element
   })()
   styleElement.textContent = style
-  // const sheet = styleElement.sheet
-  // sheet.insertRule(style, (sheet.rules || sheet.cssRules || []).length)
 }
 
 export function toBase64(file) {

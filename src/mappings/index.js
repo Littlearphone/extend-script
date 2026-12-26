@@ -12,12 +12,10 @@ import BilibiliVideo from '../views/BilibiliVideo.vue'
 import V2exList from '../views/V2exList.vue'
 import { ROUTE_PATTERNS } from './patterns.js'
 
-// 只给本地开发调试用；document-start 阶段 body 还不存在，加保护避免在 localhost 页面把整个脚本带崩。
 if (location.hostname === 'localhost' && document.body) {
   document.body.setAttribute('www-baidu-com', '')
 }
 
-// 组件表按名字登记，URL 正则与视图的配对仍只有 patterns.js 一份（vite.config.js 的样式 gate 共用）。
 const VIEWS = {
   BilibiliVideo,
   SnippetHack,

@@ -42,6 +42,10 @@ node publish.js
 
 版本号 `年.月索引.月内秒.毫秒` 在**每次产出时**算（`vite.config.js` 的 `buildVersion`）：写在配置顶层的话 `--watch` 模式下每轮重建版本号都一样。
 
+## 源码注释规范（必须遵守）
+
+**不要再在源码里写大段解释性注释。** 用户明确要求清理掉之前所有冗长注释，搜索关键词时不能满屏都是注释。实现说明、原因、踩坑、验证记录一律写在本文件 CLAUDE.md 里，不要重复写进 `.js/.vue/.scss/vite.config.js`。源码里最多保留极短的必要注释（一行以内、只说明不明显的约束），能靠函数名/变量名看懂就不要写注释。以后新增或修改代码也不许再把设计理由整段塞进源码。
+
 ## Architecture
 
 ### 入口与模块加载
@@ -82,6 +86,8 @@ node publish.js
 
 - **B 站有两种画中画，绝不是同一个弹窗**：旧版是原生 video PiP；用户环境命中实验 `webAbTest.new_pip="1"`（需在页面加载后设置；`expStore.newPipEnabled`）时，同一个 `.bpx-player-ctrl-pip` 按钮走 **Rich PiP**：`documentPictureInPicture.requestWindow()` 弹 B 站自绘完整页面，中文文档里叫 RichPip（`Player_RichPip_Toggle`）。测 Nihility 时必须把 `window.webAbTest.new_pip` 设为字符串 `"1"` 再触发，才会出现用户说的自定义 PiP。之前用普通 profile 测到的一直是 legacy native，不是用户的实际路径。
 - **为什么 tab 切换有效，切其他程序/最小化无效**：tab 切换时 Chromium 的自动画中画会调用我们注册的 MediaSession `enterpictureinpicture` handler，并带 Picture-in-Picture request token；这个 handler 里同步 `button.click()` 可以进 Rich Document PiP（`requestWindow` 允许由该 token 授权）。**切到其他程序/最小化不触发这个自动画中画 token**；visibilitychange 兜底里 `button.click()` 调用 Rich `requestWindow()` 没有 transient user activation，B 站内部 `[RichPipError]` 后静默失败。用户点一次暂停/播放（任意真实点击/按键同理）只给页面约几秒 transient activation，所以只能成功一次；这不是选择器/状态去重问题，网页脚本无法伪造用户激活或浏览器 token。因此 Rich PiP 的全自动仅限 Tab 切换；其他程序/最小化要么点一下页面后马上切，要么接受使用原生 PiP（用户之前明确不要原生）——没有第三态。
+
+- **网页全屏 + Rich PiP 恢复后的结构错乱（已定位并修）**：Rich PiP 关闭后 B 站把 `.bpx-player-sending-bar` 放回 `.bpx-player-sending-area`，而没有放回网页全屏时的挂载点 `.bpx-player-control-bottom-center`。结果是 sending-area 占 34px 高，`.bpx-player-video-area` 从 900 缩成 866，controls 从 y=847 上移到 y=813，底部露出页面内容。修复在 `bilibili-pip.js`：PiP 退出（含 pagehide / leavepictureinpicture）后启动 3 秒的 layout fix 轮询（每 100ms），若容器 `data-screen=web` 且 sending-bar 不在 control-bottom-center 就 `center.appendChild(bar)`。实测 3 轮 Rich PiP 往返后 video 回到 1440×900、controls 回到 y=847，日志「已修复网页全屏下弹幕发送栏的位置」。
 
 ### B 站首页信息流
 
