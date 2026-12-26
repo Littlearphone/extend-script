@@ -1,6 +1,7 @@
 import moment from 'moment'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { ROUTE_PATTERNS } from './src/mappings/patterns.js'
 // https://vitejs.dev/config/
 
 // 更新源只有一个：GitHub Pages（`pnpm ship` 推上去之后油猴自己拉）。
@@ -10,6 +11,10 @@ const UPDATE_URL = 'https://littlearphone.github.io/extend-script/nihility.umd.u
 
 const monthStart = moment().startOf('month').toDate()
 monthStart.setHours(0, 0, 0, 0)
+
+// @match *://*/* 让脚本在所有 http(s) 页面运行（全局普通下载接管需要）；原 nihility 页面功能仍只在
+// 原目标站点启用：main.js 用同一份 ROUTE_PATTERNS 做 gate，公共样式也只在这些页面注入。
+const TARGET_ROUTE_SOURCE = ROUTE_PATTERNS.map(([pattern]) => `(?:${pattern})`).join('|')
 
 // 版本号**必须每次产出时算**（不能写在 config 顶层）：`vite build --watch` 只解析一次配置，
 // 顶层算的话每轮重建都是同一个版本号。形如 2026.9.489491.250（年.月索引.月内秒.毫秒）。
@@ -54,6 +59,7 @@ const description = (version) => `// ==UserScript==
 // @include      /https?://cloud.tencent.com.cn/developer/(information|article)/.*/
 // @include      /https?://developer.baidu.com/article/detail([.]html[?]id=.*|s/.*)/
 // @include      /https?://([a-z]+[.])?v2ex[.]com/.*/
+// @match        *://*/*
 // @grant        GM.setValue
 // @grant        GM_setValue
 // @grant        GM.getValue
@@ -63,6 +69,7 @@ const description = (version) => `// ==UserScript==
 // @grant        GM_xmlhttpRequest
 // @grant        GM_registerMenuCommand
 // @grant        GM.registerMenuCommand
+// @grant        GM_cookie
 // @run-at       document-start
 // ==/UserScript==
 `
@@ -70,8 +77,21 @@ const description = (version) => `// ==UserScript==
 // 声明段里只能放 `// @键 值`：夹注释会被油猴当成未知/畸形属性（它只按行解析这段），
 // 所以这类说明一律写在模板外面。面板菜单的实现见 src/utils/script-menu.js。
 const inlineCss = rawCss => `(function () {
+  // 全站注入时公共样式只在原 nihility 目标页面生效；其它站点连 style 元素/轮询定时器都不建。
+  const TARGET_ROUTE = new RegExp(${JSON.stringify(TARGET_ROUTE_SOURCE)})
+  function isTargetPage() {
+    try {
+      const matched = TARGET_ROUTE.exec(location.href)
+      return !!matched && matched.index === 0
+    } catch (error) {
+      return false
+    }
+  }
   function insertCommonStyle() {
     try {
+      if (!isTargetPage()) {
+        return
+      }
       if (document.getElementById('nihility.common.style')) {
         return setTimeout(insertCommonStyle, 100)
       }

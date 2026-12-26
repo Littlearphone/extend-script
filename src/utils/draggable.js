@@ -167,13 +167,17 @@ export function relocateDraggableElements() {
   })
 }
 
-window.addEventListener('resize', relocateDraggableElements)
-
+// 全站脚本不该在任意页面挂全局 resize 监听：等第一个可拖拽元素注册时再绑，目标页行为不变。
+let resizeBound = false
 export function addGlobalDraggableElement(element) {
   if (!element || draggableElements.some(draggableElement => draggableElement.element === element.element)) {
     return
   }
   draggableElements.push(element)
+  if (!resizeBound) {
+    resizeBound = true
+    window.addEventListener('resize', relocateDraggableElements)
+  }
 }
 
 export function getGlobalDraggableElement(element) {

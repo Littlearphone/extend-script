@@ -3,6 +3,8 @@
 export const PROTOCOL_BASE = 'oho://add/'
 export const MAX_URL_LENGTH = 12000
 export const MAX_BATCH_URL_LENGTH = 28000
+// 我们自己的隐藏 oho 唤起 anchor 用这个属性标记；全局下载接管据此跳过，避免拦截自己。
+export const OHO_ANCHOR_ATTR = 'data-nihility-oho-launch'
 
 export function encodeBase64Url(text) {
   const bytes = new TextEncoder().encode(String(text))
@@ -147,8 +149,12 @@ export function launchOhoUrls(urls) {
   for (const url of urls || []) {
     const a = document.createElement('a')
     a.href = url
+    a.setAttribute(OHO_ANCHOR_ATTR, '1')
     a.style.display = 'none'
-    document.body.appendChild(a)
+    // document-start 的脚本点击可能早于 <body>；退回 documentElement，避免自己的唤起在早期抛错。
+    const host = document.body || document.documentElement
+    if (!host) throw new Error('页面尚未就绪，无法唤起本机下载器')
+    host.appendChild(a)
     try {
       a.click()
     } finally {

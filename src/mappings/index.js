@@ -10,36 +10,30 @@ import GoogleSearch from '../views/GoogleSearch.vue'
 import ZhihuArticle from '../views/ZhihuArticle.vue'
 import BilibiliVideo from '../views/BilibiliVideo.vue'
 import V2exList from '../views/V2exList.vue'
+import { ROUTE_PATTERNS } from './patterns.js'
 
-if (location.hostname === 'localhost') {
+// 只给本地开发调试用；document-start 阶段 body 还不存在，加保护避免在 localhost 页面把整个脚本带崩。
+if (location.hostname === 'localhost' && document.body) {
   document.body.setAttribute('www-baidu-com', '')
 }
-export const MAPPINGS = {
-  'https?://localhost(:\d+)?.*': BilibiliVideo,
-  'https?://juejin.cn/post/.*': SnippetHack,
-  'https?://www.douyin.com/.*': DouyinVideo,
-  'https?://t.bilibili.com/.*': BilibiliVideo,
-  'https?://www.jianshu.com/p/.*': SnippetHack,
-  'https?://www.baidu.com/s[?].*': BaiduSearch,
-  'https?://tieba.baidu.com/p/.*': BaiduArticle,
-  'https?://www.jb51.net/.*.html?': SnippetHack,
-  'https?://blog.51cto.com/[^/]+/.*': SnippetHack,
-  'https?://zhuanlan.zhihu.com/p/.*': ZhihuArticle,
-  'https?://www.zhihu.com/question/.*': ZhihuArticle,
-  'https?://baijiahao.baidu.com/s[?].*': BaiduArticle,
-  'https?://www.google.com/search[?].*': GoogleSearch,
-  'https?://(www|live).bilibili.com/.*': BilibiliVideo,
-  'https?://([a-z]+[.])?v2ex[.]com/.*': V2exList,
-  'https?://(cn|www).bing.com/search[?].*': BingSearch,
-  'https?://www.51cto.com/article/.+.html': SnippetHack,
-  'https?://stackoverflow.com/questions/.*': SnippetHack,
-  'https?://www.360doc.com/content/.*.shtml': SnippetHack,
-  'https?://developer.aliyun.com/article/.*': SnippetHack,
-  'https?://www.douyu.com/directory/myFollow': DouyuFollow,
-  'https?://jingyan.baidu.com/article/.*.html': BaiduArticle,
-  'https?://dba.stackexchange.com/questions/.*': SnippetHack,
-  'https?://blog.csdn.net/[^/]+/article/details/.*': CsdnArticle,
-  'https?://www.douyu.com/([0-9]+|topic/.*[?]rid=[0-9]+)': DouyuLive,
-  'https?://cloud.tencent.com.cn/developer/(information|article)/.*': SnippetHack,
-  'https?://developer.baidu.com/article/detail([.]html[?]id=.*|s/.*)': BaiduArticle,
+
+// 组件表按名字登记，URL 正则与视图的配对仍只有 patterns.js 一份（vite.config.js 的样式 gate 共用）。
+const VIEWS = {
+  BilibiliVideo,
+  SnippetHack,
+  DouyinVideo,
+  BaiduSearch,
+  BaiduArticle,
+  ZhihuArticle,
+  GoogleSearch,
+  V2exList,
+  BingSearch,
+  CsdnArticle,
+  DouyuFollow,
+  DouyuLive,
 }
+
+export const MAPPINGS = Object.fromEntries(ROUTE_PATTERNS.map(([pattern, name]) => {
+  if (!VIEWS[name]) throw new Error(`mappings: 未知视图 ${name}`)
+  return [pattern, VIEWS[name]]
+}))
