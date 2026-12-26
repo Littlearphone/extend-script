@@ -257,6 +257,7 @@ async function collectBangumiItems(state) {
   if (!list.length) throw new Error('拿不到这个番剧的剧集列表（ep_id 和 season_id 都没取到）')
   seasonTitle = cleanSeasonTitle(seasonTitle) || cleanSeasonTitle(document.title)
   // 序号宽度跟着总集数走（325 集 → 3 位），这样按文件名排序就是播放顺序
+  const multiple = list.length > 1
   const orderWidth = String(list.length).length
   const items = list.map((entry, index) => {
     // 番剧的集名常常只有"慕兰之战26"这种：既不带剧名、也看不出是第几集。
@@ -266,9 +267,17 @@ async function collectBangumiItems(state) {
     // `^.*凡人修仙传第([^集]+)集.*$` 抓集数，用空格分隔的 `季名 298 集名` 抓不到。
     const order = String(index + 1).padStart(orderWidth, '0')
     const episodeName = String(entry.title || '').trim()
-    const numbered = `${seasonTitle}第${order}集`
-    const fullName = [numbered, episodeName].filter(Boolean).join(' ')
-    const picked = pickName([fullName], `${seasonTitle}_${order}`)
+    let fullName
+    if (multiple) {
+      const numbered = `${seasonTitle}第${order}集`
+      fullName = [numbered, episodeName].filter(Boolean).join(' ')
+    } else {
+      // 只有一集的番剧/电影/OVA：不要凭空加"第1集"。只要 季名 + 集名（集名已含季名就不重复）
+      fullName = seasonTitle && episodeName && !episodeName.includes(seasonTitle)
+        ? `${seasonTitle} ${episodeName}`
+        : (episodeName || seasonTitle)
+    }
+    const picked = pickName([fullName], multiple ? `${seasonTitle}_${order}` : (seasonTitle || episodeName))
     return {
       key: `b_${entry.epId}`,
       kind: 'bangumi',
