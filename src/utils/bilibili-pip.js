@@ -6,8 +6,8 @@
 // 不能因此弹出画中画（用户实报的误触发）。
 //
 // 走 **B 站播放器自己的画中画按钮**（`.bpx-player-ctrl-pip`，控制条上 title="画中画" 那个），
-// 不直接调用原生 requestPictureInPicture —— 让 B 站完整的进入流程生效，弹出来的就是
-// B 站自己的画中画窗口。只有页面上完全找不到这个按钮时，才退回原生 API。
+// 绝不直接调用原生 requestPictureInPicture —— 否则弹出的就是浏览器原生视频 PiP，不是 B 站
+// 自己的（Rich / Document）画中画窗口。找不到按钮就等它恢复，实在没有就放弃，不退原生。
 //
 // 多个窗口都在播时"以最后一次切换为准"：每个窗口各自是独立的脚本实例，
 // 进 PiP 的窗口通过 BroadcastChannel + localStorage 广播"现在是我"，
@@ -164,32 +164,41 @@ export function installAutoPictureInPicture() {
   // 只有页面真的 hidden（切标签、最小化、被别的窗口完全遮挡）才进画中画。
   // 浏览器（Chrome 134+ / 对应 Edge）自动画中画时调这个处理器。浏览器给的请求令牌让
   // 不需要"刚点过页面"也能进 PiP —— 这就是之前"必须先点一次暂停再点播放"的根源。
+  // Rich PiP 关闭/恢复时播放器和按钮可能短暂不在主文档里。不能因为这一下找不到按钮就
+  // 退回原生 requestPictureInPicture（那会弹浏览器原生视频 PiP）；等按钮恢复后再点它。
+  async function waitForBilibiliPipButton(timeoutMs) {
+    const deadline = Date.now() + timeoutMs
+    while (true) {
+      const video = pickPlayingVideo(doc) || doc.querySelector('video')
+      const button = video ? findBilibiliPipButton(doc, video) : doc.querySelector('.bpx-player-ctrl-pip')
+      if (button?.isConnected) return button
+      if (Date.now() >= deadline) return null
+      await new Promise(resolve => win.setTimeout(resolve, 60))
+    }
+  }
+
   async function handleMediaSessionPip(details) {
     if (doc.visibilityState === 'hidden') mediaRequestedThisHide = true
     const reason = details?.reason === 'contentoccluded' ? '页面被切走（浏览器自动画中画）' : '浏览器请求进入画中画'
     if (isPipActive()) return
     const video = pickPlayingVideo(doc)
     if (!video) return
-    const button = findBilibiliPipButton(doc, video)
-    if (button && typeof button.click === 'function') {
-      button.click()
-      lastMethod = 'bilibili-button'
-      if (await waitForPip(ENTER_WAIT_MS)) {
-        if (!ownsPip) claim()
-        watchDocumentPipWindow()
-        logger.debug(`自动画中画：${reason} → 通过 B 站画中画按钮进入`)
-      } else {
-        logger.debug(`自动画中画：${reason} → 点了 B 站按钮但没有进入`)
-      }
+    // 按钮在时同步点击，不能先 await：MediaSession 的 Picture-in-Picture request token
+    // 需要在这次 handler 调用的任务里立刻消费掉。
+    let button = findBilibiliPipButton(doc, video)
+    if (!button) button = await waitForBilibiliPipButton(800)
+    if (!button) {
+      logger.debug(`自动画中画：${reason} → 找不到 B 站画中画按钮，放弃（不会退原生 PiP）`)
       return
     }
-    try {
-      await video.requestPictureInPicture()
-      lastMethod = 'native-fallback'
+    button.click()
+    lastMethod = 'bilibili-button'
+    if (await waitForPip(ENTER_WAIT_MS)) {
       if (!ownsPip) claim()
-      logger.debug(`自动画中画：${reason} → 没有 B 站按钮，退回原生 PiP`)
-    } catch (error) {
-      logger.debug('自动画中画：浏览器自动进入失败', error)
+      watchDocumentPipWindow()
+      logger.debug(`自动画中画：${reason} → 通过 B 站画中画按钮进入`)
+    } else {
+      logger.debug(`自动画中画：${reason} → 点了 B 站按钮但没有进入`)
     }
   }
 
@@ -221,26 +230,24 @@ export function installAutoPictureInPicture() {
     if (!video) return
     entering = true
     try {
-      const button = findBilibiliPipButton(doc, video)
-      if (button && typeof button.click === 'function') {
-        // 走 B 站自己的画中画按钮：它内部该初始化什么、弹什么窗口，由它自己决定
-        button.click()
-        lastMethod = 'bilibili-button'
-        if (await waitForPip(ENTER_WAIT_MS)) {
-          if (!ownsPip) claim()
-          watchDocumentPipWindow()
-          logger.debug(`自动画中画：通过 B 站画中画按钮进入（${reason}）`)
-        } else {
-          logger.debug(`自动画中画：点了 B 站画中画按钮，但没有观察到 PiP 状态变化（${reason}）`)
-        }
+      // 只走 B 站自己的画中画按钮。按钮暂时被 Rich PiP 的恢复流程移走就等它回来；
+      // 找不到就放弃，绝不直接用 video.requestPictureInPicture() 弹原生视频 PiP。
+      let button = findBilibiliPipButton(doc, video)
+      if (!button) button = await waitForBilibiliPipButton(800)
+      if (!button) {
+        logger.debug(`自动画中画：没有找到 B 站画中画按钮，放弃（${reason}）`)
         return
       }
-
-      // 页面上没有 B 站的画中画按钮（老播放器/未知页面）才退回原生 API
-      if (typeof video.requestPictureInPicture !== 'function') return
-      await video.requestPictureInPicture()
-      lastMethod = 'native-fallback'
-      logger.debug(`自动画中画：没有 B 站按钮，退回原生 PiP（${reason}）`)
+      // 走 B 站自己的画中画按钮：它内部该初始化什么、弹什么窗口，由它自己决定
+      button.click()
+      lastMethod = 'bilibili-button'
+      if (await waitForPip(ENTER_WAIT_MS)) {
+        if (!ownsPip) claim()
+        watchDocumentPipWindow()
+        logger.debug(`自动画中画：通过 B 站画中画按钮进入（${reason}）`)
+      } else {
+        logger.debug(`自动画中画：点了 B 站画中画按钮，但没有观察到 PiP 状态变化（${reason}）`)
+      }
     } catch (error) {
       // 浏览器要求调用当下有用户激活；不满足就安静放弃（同一次会话只提示一次）
       if (error?.name === 'NotAllowedError') {
