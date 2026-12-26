@@ -80,6 +80,9 @@ node publish.js
 - 调试快照：`window.__nihilityAutoPipDebug()` → `{ ownsPip, entering, lastMethod, active, mediaSessionArmed }`，`lastMethod` 为 `bilibili-button` 或 `native-fallback`。
 - **切回后黑屏（用户实报，偶发）**：早期版本在 `focus` 事件里就退 PiP、且 visibilitychange 兜底会和 MediaSession 自动路径各点一次 B 站按钮（toggle 两次）。已在 0f1015e 之后收紧为：只在 `visibilitychange → visible` 延迟 80ms 后退出、无 focus 监听、无按钮兜底、`lastMediaRequestAt` 去重。合成 visibility 测试里原生 PiP 退出后 video 继续播放（时间在走、readyState=4、尺寸正常），Document PiP `close()` 后 100ms 内恢复 video 并继续播放；被别的窗口让位时 DocPiP 关闭也能恢复。真实环境偶发黑屏未能稳定复现，若再出现需看控制台「自动画中画」日志与 video 的 connected/readyState。
 
+- **B 站有两种画中画，绝不是同一个弹窗**：旧版是原生 video PiP；用户环境命中实验 `webAbTest.new_pip="1"`（需在页面加载后设置；`expStore.newPipEnabled`）时，同一个 `.bpx-player-ctrl-pip` 按钮走 **Rich PiP**：`documentPictureInPicture.requestWindow()` 弹 B 站自绘完整页面，中文文档里叫 RichPip（`Player_RichPip_Toggle`）。测 Nihility 时必须把 `window.webAbTest.new_pip` 设为字符串 `"1"` 再触发，才会出现用户说的自定义 PiP。之前用普通 profile 测到的一直是 legacy native，不是用户的实际路径。
+- **为什么 tab 切换有效，切其他程序/最小化无效**：tab 切换时 Chromium 的自动画中画会调用我们注册的 MediaSession `enterpictureinpicture` handler，并带 Picture-in-Picture request token；这个 handler 里同步 `button.click()` 可以进 Rich Document PiP（`requestWindow` 允许由该 token 授权）。**切到其他程序/最小化不触发这个自动画中画 token**；visibilitychange 兜底里 `button.click()` 调用 Rich `requestWindow()` 没有 transient user activation，B 站内部 `[RichPipError]` 后静默失败。用户点一次暂停/播放（任意真实点击/按键同理）只给页面约几秒 transient activation，所以只能成功一次；这不是选择器/状态去重问题，网页脚本无法伪造用户激活或浏览器 token。因此 Rich PiP 的全自动仅限 Tab 切换；其他程序/最小化要么点一下页面后马上切，要么接受使用原生 PiP（用户之前明确不要原生）——没有第三态。
+
 ### B 站首页信息流
 
 `src/views/BilibiliVideo.vue` 的全局样式块（`html:has([www-bilibili-com])`）里藏广告/推荐位。首页带 `data-target-url` 的推广卡选择器是 **`:not(.feed-card) > .bili-feed-card:has([data-target-url])`**（`:not(.feed-card)` 是把正常卡片排掉）。不要用 `.bili-feed-card:has(...)` 直接匹配，会把正常卡一起藏掉。

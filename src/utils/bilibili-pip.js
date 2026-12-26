@@ -80,9 +80,9 @@ export function installAutoPictureInPicture() {
   let warned = false
   let lastMethod = ''
   let mediaSessionArmed = false
-  // 浏览器自动画中画（MediaSession handler）最后一次被调用的时间；用来避免它和
-  // visibilitychange 兜底路径同时点 B 站按钮（那是个 toggle，点两次等于没进/进错状态）
-  let lastMediaRequestAt = 0
+  // 这一轮 hidden 里浏览器是否已经通过 MediaSession 自动画中画请求过（只对当前这一轮有效）。
+  // 不能用"最近 3 秒调用过"来去重：切回来后再快速切走会被误判成浏览器已处理而永远不触发。
+  let mediaRequestedThisHide = false
 
   let channel = null
   try {
@@ -98,10 +98,11 @@ export function installAutoPictureInPicture() {
   }
 
   function isPipActive() {
+    // 只认浏览器里真正存在的 PiP（原生 video PiP / Document PiP）。
+    // 不再把 B 站按钮的 .bpx-state-entered 当判据：B 站自己的 UI 状态在网页全屏 + PiP
+    // 往返后可能残留/错乱，类名还在不代表浏览器真的在画中画里，信它会让下次永远不进。
     if (doc.pictureInPictureElement) return true
-    if (documentPipWindow()) return true
-    // B 站自己的画中画状态（原生/Document PiP 时它也会加这个类；自绘小窗也存在这里）
-    return !!doc.querySelector('.bpx-player-ctrl-pip.bpx-state-entered')
+    return !!documentPipWindow()
   }
 
   function claim() {
@@ -164,7 +165,7 @@ export function installAutoPictureInPicture() {
   // 浏览器（Chrome 134+ / 对应 Edge）自动画中画时调这个处理器。浏览器给的请求令牌让
   // 不需要"刚点过页面"也能进 PiP —— 这就是之前"必须先点一次暂停再点播放"的根源。
   async function handleMediaSessionPip(details) {
-    lastMediaRequestAt = Date.now()
+    if (doc.visibilityState === 'hidden') mediaRequestedThisHide = true
     const reason = details?.reason === 'contentoccluded' ? '页面被切走（浏览器自动画中画）' : '浏览器请求进入画中画'
     if (isPipActive()) return
     const video = pickPlayingVideo(doc)
@@ -266,13 +267,15 @@ export function installAutoPictureInPicture() {
 
   // 只在页面真的隐藏后（visibilitychange → hidden）才尝试；没有任何基于 blur 的触发。
   function onHidden(reason) {
+    // 新一轮隐藏：清掉上一轮的"浏览器已处理"标记，否则快速切回再切走会被误跳过
+    mediaRequestedThisHide = false
     if (isPipActive()) return
     win.clearTimeout(awayTimer)
     awayTimer = win.setTimeout(() => {
       awayTimer = 0
       if (doc.visibilityState !== 'hidden') return
-      // 浏览器（MediaSession handler）已经在处理这次隐藏了，别再点一次按钮
-      if (mediaSessionArmed && Date.now() - lastMediaRequestAt < 3000) return
+      // 浏览器（MediaSession handler）已经为这一轮隐藏请求过，别再点一次按钮
+      if (mediaRequestedThisHide) return
       enterPip(reason)
     }, AWAY_SETTLE_MS)
   }
@@ -280,6 +283,7 @@ export function installAutoPictureInPicture() {
   function onReturn() {
     win.clearTimeout(awayTimer)
     awayTimer = 0
+    mediaRequestedThisHide = false
     if (!ownsPip) return
     // 不能在 focus 或 hidden→visible 的半路里退：B 站把 video 挪进了 Document PiP 窗口，
     // 那时就 close 会把页面留在"video 已经搬走"的黑屏状态。等页面真的可见、再给浏览器/
@@ -302,7 +306,7 @@ export function installAutoPictureInPicture() {
   })
 
   // 调试快照（测试/排查用，只读）
-  win.__nihilityAutoPipDebug = () => ({ ownsPip, entering, lastMethod, active: isPipActive(), mediaSessionArmed })
+  win.__nihilityAutoPipDebug = () => ({ ownsPip, entering, lastMethod, active: isPipActive(), mediaSessionArmed, mediaRequestedThisHide })
 
   logger.debug('自动画中画已安装（走 B 站播放器自己的画中画按钮）')
 }
