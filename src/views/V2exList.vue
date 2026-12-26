@@ -86,11 +86,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, nextTick } from 'vue'
 
-// 列表里的帖子链接：/t/1259685、/t/1259685#reply35 都算
 const TOPIC_PATH = /^\/t\/(\d+)/
-// imgur 有防盗链，借一个公共代理；失败会退回原链接（不是留个破图）
 const IMGUR_PROXY = 'https://img.noobzone.ru/getimg.php?url='
-// 只解码"像 base64 且不太短"的选区，避免选个 abc 也弹
 const BASE64_PATTERN = /[A-Za-z0-9+/=]{8,}/
 
 const topicOpen = ref(false)
@@ -114,18 +111,12 @@ const topic = reactive({
 
 const b64 = reactive({ open: false, x: 0, y: 0, label: '', text: '', result: '' })
 
-// ---- 主题 ----
-// **页面黑底不是我们搞的，是 V2EX 自带的整站主题**：它把 `localStorage.siteTheme`
-// (light/dark/auto) 和 `setSiteThemeMedia()` 配合，用 media 属性开关 night.css。
-// 所以这里的按钮要驱动**站点自己的**那套，而不是只给自己换皮——否则点"深色"只有卡片变，
-// 页面纹丝不动，看着就像坏的。
 const THEME_KEY = 'siteTheme'
 const themeMode = ref('auto')
 const isDark = ref(false)
 let darkMedia = null
 
 const themeLabel = computed(() => (themeMode.value === 'auto' ? '自动' : (themeMode.value === 'dark' ? '深色' : '浅色')))
-// 只写"当前是什么、点了会变成什么"，避免标题里把同一个词重复两遍
 const themeTitle = computed(() => {
   const next = themeMode.value === 'auto' ? '浅色' : themeMode.value === 'light' ? '深色' : '自动'
   return `整站主题：${themeLabel.value}，点击切到${next}`
@@ -135,7 +126,6 @@ function pageWindow() {
   return typeof unsafeWindow === 'undefined' ? window : unsafeWindow
 }
 
-// V2EX 自己的切换函数（inline script 里的全局函数）：它会把 dataset 和各 <link media> 一起改
 function siteThemeApi() {
   const api = pageWindow()?.setSiteThemeMedia
   return typeof api === 'function' ? api : null
@@ -146,13 +136,11 @@ function readStoredTheme() {
     const value = localStorage.getItem(THEME_KEY)
     if (['light', 'dark', 'auto'].includes(value)) return value
   } catch (error) {
-    // 存储被禁：退回 dataset
   }
   const fromDom = document.documentElement.dataset.siteTheme
   return ['light', 'dark', 'auto'].includes(fromDom) ? fromDom : 'auto'
 }
 
-// 兜底：页面函数拿不到时（V2EX 改版），自己量页面背景判断暗色
 function backgroundIsDark() {
   let node = document.body
   while (node) {
@@ -173,7 +161,6 @@ function applyTheme() {
   const api = siteThemeApi()
   let dark
   if (api) {
-    // 返回值就是"现在是不是暗色"（它内部用 media 判断）
     dark = api(themeMode.value)
   } else {
     document.documentElement.dataset.siteTheme = themeMode.value
@@ -189,7 +176,6 @@ function cycleTheme() {
   try {
     localStorage.setItem(THEME_KEY, themeMode.value)
   } catch (error) {
-    // 存不下就只影响这次
   }
   applyTheme()
 }
@@ -205,18 +191,14 @@ function topicIdOf(href) {
 }
 
 function onDocumentClick(event) {
-  // 让浏览器自己处理"新标签打开"和按住修饰键的点击
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   if (!listPage) return
-  // 弹窗里的链接（"原页面""查看看全部"）和 base64 浮条不归这个拦截管：
-  // 它们本来就是 target=_blank，拦下来会变成"再开一次弹窗"，看着像打不开新窗口
   if (event.target?.closest?.('.v2ex-modal, .v2ex-b64-panel')) return
   const anchor = event.target?.closest?.('a[href]')
   if (!anchor) return
   if (anchor.target === '_blank' || anchor.hasAttribute('download')) return
   const id = topicIdOf(anchor.getAttribute('href'))
   if (!id) return
-  // 头像/节点/作者这些链接不是帖子，别拦
   if (anchor.closest('.cell.item') && !anchor.closest('.item_title, .topic_info')) return
   event.preventDefault()
   openTopic(id)
@@ -237,7 +219,6 @@ async function openTopic(id) {
   topic.totalReplies = 0
   topic.url = `${location.origin}/t/${id}`
   try {
-    // 回复不在 /api/topics/show.json 里（只有正文），所以直接抓页面 HTML 解析
     const response = await fetch(topic.url, { credentials: 'same-origin' })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const html = await response.text()
@@ -255,7 +236,6 @@ async function openTopic(id) {
 function fillTopic(doc) {
   const main = doc.querySelector('#Main') || doc.body
   topic.title = main.querySelector('.header h1')?.textContent.trim() || doc.title.replace(/ - V2EX$/, '')
-  // 作者 · 时间 · 浏览数，原样搬过来（它是"作者 · 时间 · N views"）
   const authorLink = main.querySelector('.header small.gray a, .header .gray a')
   topic.author = authorLink?.textContent.trim() || ''
   topic.avatar = main.querySelector('.header img.avatar')?.getAttribute('src') || ''
@@ -271,7 +251,6 @@ function fillTopic(doc) {
     replies.push({
       id: cell.id,
       author,
-      // 楼主在回复里也出现时给个标记，否则一整列头像分不清谁是发帖人
       isOp: !!topic.author && author === topic.author,
       avatar: cell.querySelector('img.avatar')?.getAttribute('src') || '',
       memberUrl: replyAuthor?.getAttribute('href') || '#',
@@ -290,16 +269,12 @@ function closeTopic() {
   requestId++
 }
 
-// ---- 图片：先把"图片地址"变成 <img>，再让 imgur 走代理 ----
 
-// 能认出来的图片地址：直链（带扩展名）+ imgur 短链（imgur.com/xxxxx 没有扩展名，
-// 要拼成 i.imgur.com/xxxxx.png；相册/画廊那种是网页不是图，别碰）
 const IMAGE_URL = /https?:\/\/(?:(?:i\.)?imgur\.com\/(?!a\/|gallery\/|t\/|album\/)[A-Za-z0-9]{5,}(?:\.(?:png|jpe?g|gif|webp))?|[^\s<>"']+?\.(?:png|jpe?g|gif|webp))(?:\?[^\s<>"']*)?/gi
 
 function directImageUrl(url) {
   const imgur = url.match(/^https?:\/\/(?:i\.)?imgur\.com\/([A-Za-z0-9]{5,})(?:\.(png|jpe?g|gif|webp))?/i)
   if (imgur) {
-    // 短链没扩展名，imgur 的直链是 i.imgur.com/<id>.png（有扩展名就照原样）
     return `https://i.imgur.com/${imgur[1]}.${(imgur[2] || 'png').toLowerCase()}`
   }
   return url
@@ -313,23 +288,19 @@ function createImageLink(url) {
   anchor.rel = 'noreferrer'
   anchor.title = url
   const image = document.createElement('img')
-  // 真正的 src 由 applyImgurProxy 统一设置（它要先补直链、再排"代理→链接"的退路）
   image.dataset.imageUrl = url
-  // alt 不写地址：图挂了会变成一串 URL 糊在正文里，很难看（下面有 error 兜底）
   image.alt = ''
   image.setAttribute('loading', 'lazy')
   anchor.appendChild(image)
   return anchor
 }
 
-// 正文里的图片地址是**纯文本**（V2EX 不会自动变成链接），所以得走一遍文本节点
 function textNodesWithUrl(root) {
   const nodes = []
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement
       if (!parent) return NodeFilter.FILTER_REJECT
-      // <a> 里的单独处理；代码块里的链接是代码，不该变成图
       if (parent.closest('a, pre, code, script, style, svg, iframe, textarea')) return NodeFilter.FILTER_REJECT
       return /https?:\/\//i.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
     },
@@ -339,7 +310,6 @@ function textNodesWithUrl(root) {
 }
 
 function convertImageLinks(root) {
-  // 1) <a> 的文字就是地址本身（V2EX 编辑器会这么贴）
   root.querySelectorAll('a[href]').forEach(anchor => {
     if (anchor.children.length) return
     const href = anchor.getAttribute('href') || ''
@@ -351,7 +321,6 @@ function convertImageLinks(root) {
     anchor.replaceWith(createImageLink(href))
   })
 
-  // 2) 纯文本里的地址
   textNodesWithUrl(root).forEach(node => {
     const text = node.nodeValue
     IMAGE_URL.lastIndex = 0
@@ -373,9 +342,6 @@ function convertImageLinks(root) {
   })
 }
 
-// V2EX 把 markdown 图片渲染成 <img src="https://imgur.com/xxxx">：**src 是网页不是图**
-// （i.imgur.com/xxxx 才返回 HTML，补上 .png 才是图）。所以先把 src 归一成直链再加载；
-// 直链被挡才借代理，代理也不行才退回一条链接。
 function applyImgurProxy(root) {
   root.querySelectorAll('img').forEach(image => {
     image.setAttribute('loading', 'lazy')
@@ -398,14 +364,11 @@ function applyImgurProxy(root) {
       link.target = '_blank'
       link.rel = 'noreferrer'
       link.className = 'v2ex-broken-image'
-      // 图外面套了 <a>（点开看原图）时要换掉外层那个，别把 <a> 塞进 <a> 里
       const wrapper = image.closest('.v2ex-image-link')
       if (wrapper) wrapper.replaceWith(link)
       else image.replaceWith(link)
     })
 
-    // 先挂监听再设 src：V2EX 原本那个 img 可能已经在加载 HTML 了。
-    // 只有"归一之后跟原来不一样"才重新赋值——否则整页头像都会重新加载、闪一下
     if (direct !== image.getAttribute('src')) image.src = direct
   })
 }
@@ -416,7 +379,6 @@ function processImages(root) {
   applyImgurProxy(root)
 }
 
-// ---- 选中 base64 → 点一下解码 ----
 function onMouseUp(event) {
   const text = window.getSelection()?.toString() || ''
   const matched = text.match(BASE64_PATTERN)
@@ -432,7 +394,6 @@ function onMouseUp(event) {
   b64.y = Math.min(event.clientY + 10, window.innerHeight - 60)
 }
 
-// atob 只给 Latin-1；转成字节再 Blob 解码，带中文的 base64 才不会乱码
 async function decodeSelection() {
   try {
     const binary = atob(b64.text)
@@ -448,7 +409,6 @@ async function copyDecoded() {
   try {
     await navigator.clipboard.writeText(b64.result)
   } catch (err) {
-    // 剪贴板被拒就退回到选区 + execCommand，老办法但能兜住
     const area = document.createElement('textarea')
     area.value = b64.result
     document.body.appendChild(area)
@@ -470,16 +430,11 @@ function onPointerDownOutside(event) {
 }
 
 onMounted(() => {
-  // 列表页才接管点击；帖子页保持原样（否则"下一页"/引用链接也会被弹窗吃掉）
   listPage = !!document.querySelector('#Main .cell.item')
   document.body.setAttribute('v2ex-view', listPage ? 'list' : 'topic')
-  // 跟着站点当前的设置走（V2EX 自己也有主题选项，别各记各的）
   themeMode.value = readStoredTheme()
   applyTheme()
-  // 帖子页面本身也要处理图片：直接在原页面看帖时不走弹窗，否则
-  // <img src="https://imgur.com/ID"> 会一直是网页地址（图能不能出来全看 imgur 猜得对不对）
   if (!listPage) processImages(document.querySelector('#Main') || document.body)
-  // 系统主题变了只影响"自动"模式
   darkMedia = window.matchMedia?.('(prefers-color-scheme: dark)')
   darkMedia?.addEventListener?.('change', () => {
     if (themeMode.value === 'auto') applyTheme()
@@ -501,7 +456,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss">
-// ---------- 列表：把原来的表格行改成卡片（纯视觉，不动 DOM） ----------
 html:has([v2ex-view=list]) {
   #Main {
     .box {
@@ -510,12 +464,9 @@ html:has([v2ex-view=list]) {
       box-shadow: none;
     }
 
-    // 每个帖子的行
     .cell.item {
       margin-bottom: 10px;
       padding: 14px 16px;
-      // 颜色**一律用 V2EX 自己的 CSS 变量**：浅色/深色两套主题都在 :root 上定义了同名变量
-      // （浅色 --box-background-color:#fff，深色 #18222d），跟着站点换，别再自己配一套。
       background: var(--box-background-color, #fff);
       color: var(--box-foreground-color, #1a1a1a);
       border-radius: 10px;
@@ -530,7 +481,6 @@ html:has([v2ex-view=list]) {
         box-shadow: 0 6px 18px #00000012;
       }
 
-      // 表格只用来排版，别让它画出格子
       table, tr, td {
         border: 0 !important;
         background: transparent !important;
@@ -566,7 +516,6 @@ html:has([v2ex-view=list]) {
         }
       }
 
-      // 右侧回复数：做成一个小徽标
       .count_livid {
         display: inline-block;
         min-width: 2.2em;
@@ -581,7 +530,6 @@ html:has([v2ex-view=list]) {
   }
 }
 
-// ---------- 弹窗 ----------
 .v2ex-mask {
   position: fixed;
   inset: 0;
@@ -616,7 +564,6 @@ html:has([v2ex-view=list]) {
   justify-content: space-between;
   border-bottom: 1px solid var(--box-border-color, #0000000f);
 
-  // 楼主的头像放在标题左边：没有头像时一整列回复看起来像没加载完
   .v2ex-topic-avatar {
     flex: none;
     width: 40px;
@@ -675,7 +622,6 @@ html:has([v2ex-view=list]) {
   }
 }
 
-// 现在 meta 在 head 里面（头像 + 标题 + 作者信息），不再单独占一条
 .v2ex-meta {
   margin-top: 4px;
   font-size: 12px;
@@ -711,7 +657,6 @@ html:has([v2ex-view=list]) {
     border-radius: 6px;
   }
 
-  // 图片地址转出来的图外面包了一层链接（点开看原图）
   .v2ex-image-link {
     display: inline-block;
     max-width: 100%;
@@ -791,7 +736,6 @@ html:has([v2ex-view=list]) {
     }
   }
 
-  // 楼主标记：光靠头像认人不行（缩略图很小），给个明确的徽标
   .v2ex-op {
     padding: 0 5px;
     font-size: 11px;
@@ -831,7 +775,6 @@ html:has([v2ex-view=list]) {
   color: #d9534f;
 }
 
-// ---------- base64 浮条 ----------
 .v2ex-b64 {
   position: fixed;
   z-index: 3;
@@ -891,7 +834,6 @@ html:has([v2ex-view=list]) {
   }
 }
 
-// ---------- 主题切换按钮 ----------
 .v2ex-theme {
   position: fixed;
   top: 50%;
@@ -920,7 +862,6 @@ html:has([v2ex-view=list]) {
     transform: translateY(-50%) scale(1.06);
   }
 
-  // SVG 图标：它自己就是 16×16 的方块，flex 居中就是真居中
   .v2ex-theme-icon {
     display: block;
     width: 16px;

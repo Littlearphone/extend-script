@@ -19,7 +19,6 @@ const CONFIG_KEY = 'csdn-reading-mode'
 const reading = ref(GM_getValue(CONFIG_KEY, true))
 const buttonTitle = computed(() => (reading.value ? '退出干净阅读模式' : '进入干净阅读模式'))
 
-// 正文与评论被"折叠"的地方：这些元素是遮罩/按钮，留下它们只会挡住内容
 const FOLD_SELECTORS = [
   '.hide-article-box',
   '.readmore-btn',
@@ -31,7 +30,6 @@ const FOLD_SELECTORS = [
   '.hide-preCode-box',
 ]
 
-// 会被加上"限高 + 隐藏溢出"的容器
 const CLAMP_SELECTORS = ['#article_content', '#content_views', '.article_content', '.blog-content-box article']
 
 let observer = null
@@ -46,8 +44,6 @@ function clearClamp(element) {
   element.classList.remove('set-code-hide', 'is-fold', 'fold-hide', 'article-content-fold')
 }
 
-// 页面用 max-height 卡住正文时才会留一个遮罩/展开按钮，靠它判断"这里确实被折叠了"，
-// 避免无差别地把站点自己设的高度全清掉
 function looksFolded() {
   return !!document.querySelector(FOLD_SELECTORS.slice(0, 6).join(','))
 }
@@ -60,12 +56,10 @@ function inlineClamped(element) {
 function unseal() {
   if (stopped) return
 
-  // 1) 遮罩和"展开全文/登录查看"按钮直接删掉：内容本来就在 DOM 里
   for (const selector of FOLD_SELECTORS) {
     document.querySelectorAll(selector).forEach(element => element.remove())
   }
 
-  // 2) 限高容器还原
   const folded = looksFolded()
   for (const selector of CLAMP_SELECTORS) {
     document.querySelectorAll(selector).forEach(element => {
@@ -73,16 +67,12 @@ function unseal() {
     })
   }
 
-  // 3) 代码块折叠（CSDN 会把长代码压成一个带阴影的小框）
   document.querySelectorAll('pre.set-code-hide, pre.code-hide').forEach(pre => {
     clearClamp(pre)
     pre.querySelectorAll('.hide-preCode-box, .preCode-box').forEach(box => box.remove())
   })
   document.querySelectorAll('.set-code-show').forEach(button => button.remove())
 
-  // 4) 评论区被折叠的那部分：它自己是"查看"链接，点一下就能展开。
-  //    这里用元素上的标记而不是一次性布尔值——评论区是异步渲染的，第一次跑的时候
-  //    那个链接可能还是空壳或者会被内容替换掉，用布尔值就会永久跳过后来新出现的那个。
   document.querySelectorAll('#lookFlodComment .look-more-flodcomment, .look-flod-comment a').forEach(link => {
     if (link.dataset.nihilityUnfolded) return
     link.dataset.nihilityUnfolded = '1'
@@ -90,7 +80,6 @@ function unseal() {
     logger.debug('CSDN：已展开被折叠的评论')
   })
 
-  // 5) "查看更多评论"
   document.querySelectorAll('#btnMoreComment').forEach(button => {
     if (button.dataset.nihilityClicked || !button.innerText.trim()) return
     button.dataset.nihilityClicked = '1'
@@ -98,12 +87,8 @@ function unseal() {
     logger.debug('CSDN：已点开更多评论')
   })
 
-  // 6) 页头标题和正文里那个标题是同一句时（CSDN 的 markdown 文章基本都会自带一遍），
-  //    留页头那份（它是 h1、样式更正式），把正文里重复的那个藏掉
   dedupeTitle()
-  // 7) 正文开头那行"作者：xxx"是普通段落，和正文同字号显得没层次，标一下降级成说明文字
   markAuthorLine()
-  // 8) 统一渲染文章头（标题 + 署名），站点那三处散落的标题就别显示了
   if (reading.value) renderReadHeader()
 }
 
@@ -135,10 +120,6 @@ function markAuthorLine() {
   })
 }
 
-// ---- 阅读模式自己的文章头：标题 + 署名行 ----
-// 站点那套（页头标题 + 作者信息条 + 正文里再重复一遍标题）散在三处，字号也各不相同，
-// 拼起来不像个标题。这里统一抽成"大标题 + 一行灰字署名"，下面压一条细分隔线，
-// 正文从干净的位置开始。
 let readHeader = null
 
 function collectHeaderInfo() {
@@ -152,8 +133,6 @@ function collectHeaderInfo() {
     .find(paragraph => AUTHOR_LINE.test(paragraph.textContent.trim()))
   const authorText = (authorParagraph?.textContent || '').trim()
 
-  // 作者有两条来源：正文开头的"作者：xxx"，或页头作者信息条里的名字元素
-  // （新版 simple 布局是 .simple-author-name，老布局是 .follow-nickName）
   const authorFromInfo = (
     document.querySelector('.article-info-box .simple-author-name')
       ?.innerText
@@ -164,7 +143,6 @@ function collectHeaderInfo() {
   const author = authorText.replace(AUTHOR_LINE, '').split(/[，,]/)[0].trim() || authorFromInfo
 
   const date = infoText.match(/(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?)/)?.[1] || ''
-  // 阅读数可能是 337 / 2.9w / 1.2万
   const views = infoText.match(/([\d.]+\s*[万亿wkWK]?)\s*(?:次)?阅读/)?.[1] || ''
 
   return { title, author, date, views, authorLineLength: authorText.length }
@@ -205,7 +183,6 @@ function renderReadHeader() {
     })
   }
 
-  // 署名已经进文章头了，正文开头那行就别再重复一遍（过长的说明性段落保留）
   readHeader.dataset.absorbedAuthor = info.authorLineLength && info.authorLineLength <= 40 ? '1' : '0'
 }
 
@@ -228,8 +205,6 @@ function scheduleUnseal() {
 
 function applyReading() {
   document.body.classList.toggle('csdn-reading', reading.value)
-  // 不要摘站点自己的 class（has-simple-ad-background-skin 之类）：那会把页面皮肤永久
-  // 拆坏，退出阅读模式后背景图/配色就回不来了。皮肤只在阅读模式里用 CSS 压掉。
   if (reading.value) {
     scheduleUnseal()
   } else {
@@ -241,7 +216,6 @@ function toggleReading() {
   reading.value = !reading.value
   GM_setValue(CONFIG_KEY, reading.value)
   applyReading()
-  // 关掉阅读模式时，之前删掉的遮罩不会自己回来（内容已经是展开状态，不影响阅读）
   scheduleUnseal()
 }
 
@@ -249,7 +223,6 @@ onMounted(() => {
   applyReading()
   unseal()
 
-  // 正文限高、评论、广告都是异步插进来的，所以盯着 DOM 变化再补一遍
   observer = new MutationObserver(scheduleUnseal)
   observer.observe(document.body, {
     childList: true,
@@ -269,7 +242,6 @@ onBeforeUnmount(() => {
 
 <style lang="scss">
 body[blog-csdn-net] {
-  // 广告、推广、登录弹层：不管开不开阅读模式都别出现
   pre button,
   div[id^=Advert],
   div[id$=Advert],
@@ -293,7 +265,6 @@ body[blog-csdn-net] {
     display: none !important;
   }
 
-  // 复制限制：CSS 的 user-select: none 一律顶回去（!important 能压过行内样式）
   #article_content,
   #article_content *,
   #content_views,
@@ -306,7 +277,6 @@ body[blog-csdn-net] {
     -ms-user-select: text !important;
   }
 
-  // 限高 + 隐藏溢出：兜底用 CSS 再压一遍，避免 JS 还没来得及清就被渲染成半截
   &.csdn-reading #article_content,
   &.csdn-reading #content_views {
     max-height: none !important;
@@ -315,23 +285,18 @@ body[blog-csdn-net] {
   }
 }
 
-// ---------------- 干净阅读模式 ----------------
 body[blog-csdn-net].csdn-reading {
-  // 自己铺"白纸"：不依赖站点皮肤，避免深色广告皮肤下的黑底黑字。
-  // 用 CSS 压而不是摘 class——摘了 class 退出阅读模式后皮肤就回不来了。
   &,
   #csdn-main-father-root {
     background: #fff !important;
     background-image: none !important;
   }
 
-  // 广告位被藏了，但它给父级预留的 72px 左内边距还留着，整块正文就会偏右
   #csdn-main-father-root {
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
 
-  // 只留"正文 + 评论"，其余全部收起
   #toolbarBox,
   #csdn-toolbar,
   #csdn-blog-sidebar,
@@ -349,10 +314,6 @@ body[blog-csdn-net].csdn-reading {
   .toolbox-middle,
   .recommend-right,
   .comment-side-box-shadow,
-  // 评论区里的东西不要动：评论列表、"查看更多评论"、点赞举报都算内容，
-  // 藏掉"查看更多评论"用户就没法继续加载了
-  // 两侧广告位 + 皮肤背景（部分文章是"广告皮肤"，会把整页刷成深色底，
-  // 正文颜色跟不上就变成黑底黑字；连皮肤一起去掉，回到白底黑字最稳）
   .simple-ad-slot,
   .simple-ad-slot__fixed,
   .simple-ad-bg,
@@ -362,12 +323,10 @@ body[blog-csdn-net].csdn-reading {
     display: none !important;
   }
 
-  // 文章信息条能撑三千多像素（作者卡 + 会员推广 + AI 声明），只留标题
   .article-info-box {
     display: none !important;
   }
 
-  // 站点给 #mainBox 写的是 max-width:1472px !important，不加 !important 压不住
   #mainBox.container {
     max-width: 860px !important;
     margin: 0 auto !important;
@@ -384,7 +343,6 @@ body[blog-csdn-net].csdn-reading {
     box-shadow: none;
   }
 
-  // 文章头由我们自己渲染，站点那块（标题 + 作者信息条）整块不要了
   .article-header-box {
     display: none !important;
   }
@@ -397,7 +355,6 @@ body[blog-csdn-net].csdn-reading {
     margin: 0 0 14px;
   }
 
-  // ---------- 自绘文章头 ----------
   .csdn-read-head {
     margin: 10px 0 30px;
     padding-bottom: 18px;
@@ -428,13 +385,11 @@ body[blog-csdn-net].csdn-reading {
     }
   }
 
-  // 署名已经进文章头的话，正文开头那行就不重复显示
   .csdn-read-head[data-absorbed-author="1"] ~ #content_views .csdn-author-line,
   .csdn-read-head[data-absorbed-author="1"] ~ .markdown_views .csdn-author-line {
     display: none !important;
   }
 
-  // 正文里那个和页头重复的标题（通常是 h2）藏掉，标题只留页头那份
   .csdn-heading-duplicate {
     display: none !important;
   }
@@ -446,15 +401,12 @@ body[blog-csdn-net].csdn-reading {
   #content_views {
     font-size: 16px;
     line-height: 1.85;
-    // 阅读模式是白纸模式（上面已经把皮肤摘了），所以这里可以放心写深色字
     color: #1f2328;
 
     p {
       margin: 0 0 16px;
     }
 
-    // "作者：xxx" 这类署名行：降一级，当说明文字。
-    // 必须挂在 #content_views 下面，否则特异性输给站点的 `#content_views p`
     p.csdn-author-line {
       margin: 0 0 24px;
       font-size: 13.5px !important;
@@ -492,8 +444,6 @@ body[blog-csdn-net].csdn-reading {
       border-left: 3px solid rgba(127, 127, 127, .45);
     }
 
-    // 代码块：去掉 CSDN 那层"复制"悬浮按钮和折叠阴影。
-    // 背景用半透明灰而不是写死浅色——深色皮肤下也不会糊成一片。
     pre {
       margin: 16px 0;
       padding: 14px 16px;
@@ -508,7 +458,6 @@ body[blog-csdn-net].csdn-reading {
       font-family: Consolas, "Panic Sans", "Bitstream Vera Sans Mono", Menlo, monospace;
     }
 
-    // 正文里的表格别撑破容器
     table {
       display: block;
       max-width: 100%;
@@ -516,7 +465,6 @@ body[blog-csdn-net].csdn-reading {
     }
   }
 
-  // 评论区：接在正文后面，和正文同宽
   .comment-list-container {
     margin-top: 40px;
     padding-top: 24px;
@@ -528,7 +476,6 @@ body[blog-csdn-net].csdn-reading {
   }
 }
 
-// ---------------- 开关按钮 ----------------
 .csdn-read-toggle {
   position: fixed;
   right: 20px;
