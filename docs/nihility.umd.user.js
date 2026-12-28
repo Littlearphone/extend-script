@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         裁之刃-无
 // @namespace    com.littelearphone.nihility
-// @version      2026.11.2406253.844
+// @version      2026.12.2406443.203
 // @description  群体攻击技能
 // @author       littelearphone
 // @downloadURL  https://littlearphone.github.io/extend-script/nihility.umd.user.js

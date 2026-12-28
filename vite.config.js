@@ -13,7 +13,7 @@ const TARGET_ROUTE_SOURCE = ROUTE_PATTERNS.map(([pattern]) => `(?:${pattern})`).
 const buildVersion = () => {
   const now = new Date()
   const elapsed = now.getTime() - monthStart.getTime()
-  return `${now.getFullYear()}.${now.getMonth()}.${Math.floor(elapsed / 1000)}.${elapsed % 1000}`
+  return `${now.getFullYear()}.${now.getMonth() + 1}.${Math.floor(elapsed / 1000)}.${elapsed % 1000}`
 }
 // 模板里的 // @ 行是油猴头部数据，不是注释，清注释时不能删。
 const description = (version) => `// ==UserScript==

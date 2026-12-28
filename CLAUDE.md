@@ -40,7 +40,7 @@ node publish.js
 
 `@updateURL` 用 `file://` **不行**（油猴的更新检查不走 file://，见 [gh:977](https://github.com/Tampermonkey/tampermonkey/issues/977)）；`@require file://` 虽然可以（[FAQ Q402](https://www.tampermonkey.net/faq.php?q=Q402)），但要手动同步头部、且会让 `@run-at document-start` 变得不可靠——本脚本依赖 document-start，所以不走那条。
 
-版本号 `年.月索引.月内秒.毫秒` 在**每次产出时**算（`vite.config.js` 的 `buildVersion`）：写在配置顶层的话 `--watch` 模式下每轮重建版本号都一样。
+版本号 `年.月份(1-12).月内秒.毫秒` 在**每次产出时**算（`vite.config.js` 的 `buildVersion`）：写在配置顶层的话 `--watch` 模式下每轮重建版本号都一样。
 
 ## 源码注释规范（必须遵守）
 
