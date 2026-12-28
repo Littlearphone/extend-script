@@ -12,10 +12,6 @@ import BilibiliVideo from '../views/BilibiliVideo.vue'
 import V2exList from '../views/V2exList.vue'
 import { ROUTE_PATTERNS } from './patterns.js'
 
-if (location.hostname === 'localhost' && document.body) {
-  document.body.setAttribute('www-baidu-com', '')
-}
-
 const VIEWS = {
   BilibiliVideo,
   SnippetHack,

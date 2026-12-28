@@ -213,6 +213,10 @@ Tampermonkey 的 `GM_setValue`/`GM_getValue` 在本地开发时不可用。`publ
 - 忽略：`node_modules/`、`.idea/`、`tests/`、`publish.js`、`ohohoho.js`；
 - 远端仓库是**公开**的（`littlearphone.github.io/extend-script`），往里加文件前先想一下它会不会被公开。
 
+### localhost 与域名属性隔离
+
+所有页面 body 的域名属性只由 `main.js` 按 `location.hostname.replaceAll('.', '-')` 生成（如 `www.baidu.com` → `www-baidu-com`，localhost → 只有 `localhost`）。**禁止在源码里给 localhost 或其它域名硬编码别的站点属性**：之前 `mappings/index.js` 有 localhost 特判塞 `www-baidu-com`，会让全局注入的 `BaiduSearch.vue` 样式 `[www-baidu-com]::before/::after`（fixed 全屏背景/模糊伪元素）命中 localhost，挡住页面顶部。已删除该特判；测试 localhost body 仅剩 `localhost`，伪元素 content 从 `""` 变成 `none`、position 从 fixed 变 static。其它域名各自的属性不匹配 `www-baidu-com`，不会触发百度样式。
+
 ## Key Patterns
 
 - `logger.debug/info/warn/error` 支持回调函数作为第二个参数，用于延迟执行昂贵的调试操作（如 `console.trace`）。
